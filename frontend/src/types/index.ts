@@ -1,0 +1,174 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Tipos de Domínio do Kabum Stock
+// Protótipo acadêmico · Atividade Extensionista II (ADS)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ─── Navegação por Estado Local ───────────────────────────────────────────────
+
+/** Páginas da aplicação controladas via estado local (sem biblioteca de rotas) */
+export type AppPage =
+  | 'loading'
+  | 'dashboard'
+  | 'products'
+  | 'movements'
+  | 'history'
+  | 'settings';
+
+// ─── Categorias ───────────────────────────────────────────────────────────────
+
+/** Tamanhos permitidos para a categoria Camisetas */
+export type ShirtSize = 'P' | 'M' | 'G' | 'GG' | 'XG';
+
+/** Nomes oficiais das 6 categorias do sistema */
+export type CategoryName =
+  | 'Camisetas'
+  | 'Vestuário geral'
+  | 'Acessórios'
+  | 'Cerveja'
+  | 'Refrigerante'
+  | 'Água';
+
+export interface Category {
+  categoria_id: string;
+  nome: CategoryName | string;
+  /** TRUE apenas para Camisetas no MVP */
+  exige_tamanho: boolean;
+  /** Lista de variações permitidas (ex.: ['P', 'M', 'G', 'GG', 'XG']) */
+  tamanhos_permitidos: ShirtSize[] | string[];
+  ativo: boolean;
+  criado_em: string; // ISO 8601
+}
+
+// ─── Produtos ─────────────────────────────────────────────────────────────────
+
+export interface Product {
+  produto_id: string;
+  nome: string;
+  categoria_id: string;
+  categoria_nome: string;
+  /**
+   * Variação de tamanho. Preenchido obrigatoriamente para Camisetas.
+   * Vazio ('') para as demais categorias no MVP.
+   */
+  tamanho: ShirtSize | string;
+  unidade: string;
+  /**
+   * Saldo disponível derivado matematicamente do somatório das movimentações:
+   * Saldo = (Entradas + Entradas Iniciais) - Saídas + Ajustes.
+   * Não é gravado como valor estático independente na aba Produtos.
+   */
+  saldo_disponivel: number;
+  /** Nível de alerta para estoque baixo */
+  estoque_minimo: number;
+  ativo: boolean;
+  criado_em: string;   // ISO 8601
+  atualizado_em: string; // ISO 8601
+}
+
+// ─── Movimentações de Estoque ─────────────────────────────────────────────────
+
+export type MovementType =
+  | 'ENTRADA_INICIAL'
+  | 'ENTRADA'
+  | 'SAIDA'
+  | 'AJUSTE';
+
+export interface Movement {
+  movimentacao_id: string;
+  /**
+   * Identificador único gerado pelo frontend no momento do envio.
+   * Validado no backend dentro da região crítica do lock para garantir idempotência.
+   */
+  request_id: string;
+  data_hora: string; // ISO 8601
+  produto_id: string;
+  produto_nome: string;
+  categoria_nome: string;
+  tamanho: string;
+  tipo: MovementType;
+  /** Quantidade movimentada (inteiro positivo) */
+  quantidade: number;
+  saldo_anterior: number;
+  saldo_resultante: number;
+  /** E-mail da conta Google conectada, quando disponível */
+  responsavel?: string;
+  observacao?: string;
+}
+
+// ─── Resultados de Operações e Backup ─────────────────────────────────────────
+
+export type BackupStatus = 'OK' | 'FAILED' | 'SKIPPED';
+
+/**
+ * Resposta padronizada para operações de escrita.
+ * A gravação na planilha é a fonte principal da verdade.
+ * `backupStatus` indica de forma independente o status do backup no Drive.
+ */
+export interface OperationResult<T = void> {
+  success: boolean;
+  data?: T;
+  message?: string;
+  backupStatus?: BackupStatus;
+  backupMessage?: string;
+}
+
+// ─── Indicadores do Dashboard ─────────────────────────────────────────────────
+
+export interface DashboardStats {
+  /** Total de produtos ativos no cadastro */
+  totalActiveProducts: number;
+  /** Somatório de todas as unidades físicas disponíveis no estoque */
+  totalStockUnits: number;
+  /** Quantidade de produtos com saldo_disponivel <= estoque_minimo */
+  lowStockCount: number;
+  /** Lista das movimentações mais recentes para resumo visual */
+  recentMovements: Movement[];
+}
+
+// ─── Configuração e Metadados do Ambiente ──────────────────────────────────────
+
+export interface AppConfig {
+  spreadsheetId: string;
+  spreadsheetName: string;
+  backupFileId: string;
+  folderId?: string;
+  schemaVersion: string;
+  initializedAt: string;  // ISO 8601
+  lastBackupAt: string;   // ISO 8601 | ''
+  userEmail: string;      // E-mail da conta Google ou "Conta Google Conectada"
+  companyName: string;
+}
+
+// ─── Payloads de Entrada ──────────────────────────────────────────────────────
+
+export interface CreateProductPayload {
+  nome: string;
+  categoria_id: string;
+  tamanho: ShirtSize | '';
+  unidade: string;
+  estoque_inicial: number;
+  estoque_minimo: number;
+}
+
+export interface UpdateProductPayload {
+  nome?: string;
+  categoria_id?: string;
+  tamanho?: ShirtSize | '';
+  unidade?: string;
+  estoque_minimo?: number;
+}
+
+export interface RegisterMovementPayload {
+  request_id: string;
+  produto_id: string;
+  tipo: MovementType;
+  quantidade: number;
+  observacao?: string;
+}
+
+export interface MovementFilters {
+  produto_id?: string;
+  tipo?: MovementType;
+  data_inicio?: string;
+  data_fim?: string;
+}

@@ -1,0 +1,35 @@
+# ─── Dependências ───────────────────────────────────────────────
+node_modules/
+frontend/node_modules/
+
+# ─── Builds ─────────────────────────────────────────────────────
+frontend/dist/
+dist-gas-tmp/
+dist-gas/
+
+# ─── clasp (credenciais e configuração local) ────────────────────
+# .clasp.json contém o scriptId — NÃO commitar
+.clasp.json
+# Credenciais OAuth do clasp (criadas pelo clasp login)
+.clasprc.json
+
+# ─── Variáveis de ambiente ───────────────────────────────────────
+.env
+.env.local
+.env.*.local
+
+# ─── Editores ────────────────────────────────────────────────────
+.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# ─── OS ──────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ─── Logs ────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
