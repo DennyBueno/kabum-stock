@@ -1,11 +1,38 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { COMPANY_CONFIG } from './config/company.config';
-import type { AppPage } from './types';
+import { backendService, isRunningInAppsScript } from './services';
+import type { AppPage, AppConfig } from './types';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<AppPage>('dashboard');
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [initMessage, setInitMessage] = useState<string>('Inicializando camada de serviços...');
 
-  const isGasEnvironment = typeof google !== 'undefined' && Boolean(google?.script?.run);
+  const isGas = isRunningInAppsScript();
+
+  useEffect(() => {
+    async function loadBackend() {
+      try {
+        setIsLoading(true);
+        const result = await backendService.initialize();
+        if (result.success && result.data) {
+          setConfig(result.data);
+          setInitMessage(result.message || 'Serviços conectados com sucesso.');
+        } else {
+          setInitMessage(`Aviso na inicialização: ${result.message}`);
+        }
+      } catch (err) {
+        setInitMessage(
+          `Falha na inicialização: ${err instanceof Error ? err.message : String(err)}`
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    loadBackend();
+  }, []);
 
   return (
     <div
@@ -73,16 +100,16 @@ export default function App() {
               width: 8,
               height: 8,
               borderRadius: '50%',
-              backgroundColor: isGasEnvironment ? 'var(--color-success)' : 'var(--color-warning)',
+              backgroundColor: isGas ? 'var(--color-success)' : 'var(--color-warning)',
             }}
           />
           <span>
-            {isGasEnvironment ? 'Google Apps Script' : 'Desenvolvimento Local'}
+            {isGas ? 'Google Apps Script' : 'Desenvolvimento Local (MockBackend)'}
           </span>
         </div>
       </header>
 
-      {/* Conteúdo Central — Etapa 1 */}
+      {/* Conteúdo Central — Etapa 2 */}
       <main
         style={{
           flex: 1,
@@ -115,17 +142,17 @@ export default function App() {
               marginBottom: '1rem',
             }}
           >
-            Etapa 1 Concluída · Estrutura e Configuração Base
+            Etapa 2 · Camada de Comunicação e MockBackend Conectados
           </div>
 
           <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>
-            Estrutura do Projeto Inicializada com Sucesso
+            Serviço de Comunicação Abstrato Operante
           </h2>
 
           <p style={{ color: 'var(--color-text-secondary)', marginBottom: '1.5rem' }}>
-            Este protótipo acadêmico (Atividade Extensionista II) está configurado com
-            Vite 6, React 19, TypeScript estrito, tema grafite/roxo e empacotamento em
-            arquivo único para o Google Apps Script.
+            A interface <code>IBackend</code> está ativa. O frontend consome os serviços de forma
+            transparente, alternando automaticamente entre o <code>MockBackend</code> (em memória) e
+            o <code>GasBackend</code> (produção Google Apps Script).
           </p>
 
           <div
@@ -145,26 +172,10 @@ export default function App() {
               }}
             >
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                Navegação
+                Status da Conexão
               </div>
-              <div style={{ fontWeight: 600, marginTop: '0.25rem' }}>
-                Estado Local ({currentPage})
-              </div>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: 'var(--color-bg-elevated)',
-                padding: '1rem',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--color-border)',
-              }}
-            >
-              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                Categorias Pré-configuradas
-              </div>
-              <div style={{ fontWeight: 600, marginTop: '0.25rem' }}>
-                {COMPANY_CONFIG.initialCategories.length} categorias definidas
+              <div style={{ fontWeight: 600, marginTop: '0.25rem', color: 'var(--color-accent-light)' }}>
+                {isLoading ? 'Conectando...' : initMessage}
               </div>
             </div>
 
@@ -177,16 +188,32 @@ export default function App() {
               }}
             >
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                Variação Camisetas
+                Conta / Ambiente
               </div>
               <div style={{ fontWeight: 600, marginTop: '0.25rem' }}>
-                P, M, G, GG, XG
+                {config ? config.userEmail : 'Carregando...'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: 'var(--color-bg-elevated)',
+                padding: '1rem',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--color-border)',
+              }}
+            >
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                Base de Dados Vinculada
+              </div>
+              <div style={{ fontWeight: 600, marginTop: '0.25rem', fontSize: '0.85rem' }}>
+                {config ? config.spreadsheetName : 'Carregando...'}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Simulação de Navegação por Estado Local (validação do conceito da Etapa 1) */}
+        {/* Simulação de Navegação por Estado Local */}
         <div
           style={{
             backgroundColor: 'var(--color-bg-surface)',
@@ -202,7 +229,7 @@ export default function App() {
         >
           <div>
             <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
-              Teste de Alternância de Estado Local
+              Navegação por Estado Local (AppPage)
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
               Página selecionada em memória: <code>{currentPage}</code>

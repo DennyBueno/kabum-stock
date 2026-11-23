@@ -165,8 +165,8 @@ O script validará que todos os scripts e folhas de estilo foram incorporados di
 | Etapa | Foco | Status |
 |---|---|:---:|
 | **Etapa 1** | Estrutura base, Vite, TypeScript, `company.config.ts`, tipos e build | ✅ **Concluída** |
-| **Etapa 2** | Camada de comunicação (`gasAdapter`), `MockBackend` e testes locais | ⏳ Aguardando |
-| **Etapa 3** | Inicialização Google: pasta Drive, planilha com 4 abas e categorias | ⏳ Pendente |
+| **Etapa 2** | Camada de comunicação (`gasAdapter`), `MockBackend` e testes locais | ✅ **Concluída** |
+| **Etapa 3** | Inicialização Google: pasta Drive, planilha com 4 abas e categorias | ⏳ **Em andamento** |
 | **Etapa 4** | Backend: `ProductService`, validações e integridade | ⏳ Pendente |
 | **Etapa 5** | Backend: `InventoryService`, cálculo dinâmico de saldos e `LockService` | ⏳ Pendente |
 | **Etapa 6** | Frontend: Layout principal, navegação local e Dashboard de indicadores | ⏳ Pendente |
