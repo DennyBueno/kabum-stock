@@ -49,6 +49,55 @@ function getCategories() {
 }
 
 /**
+ * Retorna a lista de produtos com saldo dinâmico calculado.
+ */
+function getProducts() {
+  return ProductService.getProducts();
+}
+
+/**
+ * Cadastra um novo produto ou variação de tamanho.
+ */
+function createProduct(payload) {
+  return ProductService.createProduct(payload);
+}
+
+/**
+ * Atualiza dados cadastrais de um produto.
+ */
+function updateProduct(id, payload) {
+  return ProductService.updateProduct(id, payload);
+}
+
+/**
+ * Desativa logicamente um produto.
+ */
+function deactivateProduct(id) {
+  return ProductService.deactivateProduct(id);
+}
+
+/**
+ * Consulta o histórico de movimentações com filtros opcionais.
+ */
+function getMovements(filters) {
+  return InventoryService.getMovements(filters);
+}
+
+/**
+ * Registra uma movimentação de estoque transacional.
+ */
+function registerMovement(payload) {
+  return InventoryService.registerMovement(payload);
+}
+
+/**
+ * Retorna os indicadores calculados para o Dashboard.
+ */
+function getDashboardStats() {
+  return InventoryService.getDashboardStats();
+}
+
+/**
  * Reprocessa a geração de cópia de segurança backup.json caso a última tenha falhado.
  */
 function retryBackup() {

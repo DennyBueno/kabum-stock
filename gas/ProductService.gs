@@ -1,0 +1,337 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// gas/ProductService.gs
+// Serviços de cadastro, consulta, atualização e desativação lógica de produtos.
+// ─────────────────────────────────────────────────────────────────────────────
+
+var ProductService = {
+  /**
+   * Calcula o mapa de saldos disponíveis de todos os produtos a partir das movimentações.
+   */
+  calculateStockMap: function() {
+    var movements = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_MOVIMENTACOES);
+    var stockMap = {};
+
+    for (var i = 0; i < movements.length; i++) {
+      var m = movements[i];
+      var pid = String(m.produto_id);
+      var qtd = Number(m.quantidade) || 0;
+      if (!stockMap[pid]) {
+        stockMap[pid] = 0;
+      }
+
+      switch (String(m.tipo)) {
+        case 'ENTRADA_INICIAL':
+        case 'ENTRADA':
+        case 'AJUSTE':
+          stockMap[pid] += qtd;
+          break;
+        case 'SAIDA':
+          stockMap[pid] -= qtd;
+          break;
+      }
+    }
+
+    return stockMap;
+  },
+
+  /**
+   * Retorna a lista de produtos com saldos dinamicamente calculados.
+   */
+  getProducts: function() {
+    var rawProducts = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
+    var rawCategories = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_CATEGORIAS);
+    var stockMap = this.calculateStockMap();
+
+    var catMap = {};
+    for (var c = 0; c < rawCategories.length; c++) {
+      catMap[String(rawCategories[c].categoria_id)] = String(rawCategories[c].nome);
+    }
+
+    var result = [];
+    for (var i = 0; i < rawProducts.length; i++) {
+      var p = rawProducts[i];
+      var pid = String(p.produto_id);
+      var catId = String(p.categoria_id);
+
+      result.push({
+        produto_id: pid,
+        nome: String(p.nome),
+        categoria_id: catId,
+        categoria_nome: catMap[catId] || 'Categoria Desconhecida',
+        tamanho: String(p.tamanho_variacao || ''),
+        unidade: 'unidade',
+        saldo_disponivel: stockMap[pid] !== undefined ? stockMap[pid] : 0,
+        estoque_minimo: Number(p.estoque_minimo) || 0,
+        ativo: String(p.status).toUpperCase() === 'ATIVO',
+        criado_em: String(p.criado_em),
+        atualizado_em: String(p.atualizado_em)
+      });
+    }
+
+    return result;
+  },
+
+  /**
+   * Cadastra um novo produto ou variação de tamanho.
+   * Se informado estoque_inicial > 0, registra ENTRADA_INICIAL atomicamente com lock.
+   */
+  createProduct: function(payload) {
+    if (!payload) return Utils.responseError('Payload inválido.');
+
+    var nome = String(payload.nome || '').trim();
+    if (!nome) {
+      return Utils.responseError('O nome do produto é obrigatório.');
+    }
+
+    var categoriaId = String(payload.categoria_id || '').trim();
+    if (!categoriaId) {
+      return Utils.responseError('A categoria é obrigatória.');
+    }
+
+    var lock = LockService.getScriptLock();
+    var hasLock = false;
+
+    try {
+      hasLock = lock.waitLock(30000);
+      if (!hasLock) {
+        return Utils.responseError('Servidor ocupado. Tente novamente em alguns segundos.');
+      }
+
+      var categories = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_CATEGORIAS);
+      var category = null;
+      for (var c = 0; c < categories.length; c++) {
+        if (String(categories[c].categoria_id) === categoriaId) {
+          category = categories[c];
+          break;
+        }
+      }
+
+      if (!category || String(category.status).toUpperCase() !== 'ATIVO') {
+        return Utils.responseError('Categoria inválida ou inativa.');
+      }
+
+      var variacoesStr = String(category.variacoes || '').trim();
+      var allowedSizes = variacoesStr ? variacoesStr.split('|') : [];
+      var finalTamanho = String(payload.tamanho || '').trim();
+
+      if (allowedSizes.length > 0) {
+        if (!finalTamanho || allowedSizes.indexOf(finalTamanho) === -1) {
+          return Utils.responseError(
+            'Para a categoria ' + category.nome + ', o tamanho é obrigatório e deve ser um de: ' + allowedSizes.join(', ')
+          );
+        }
+      } else {
+        finalTamanho = '';
+      }
+
+      // Validação de duplicidade: Nome + Categoria + Tamanho
+      var existingProducts = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
+      for (var i = 0; i < existingProducts.length; i++) {
+        var ep = existingProducts[i];
+        if (
+          String(ep.status).toUpperCase() === 'ATIVO' &&
+          String(ep.categoria_id) === categoriaId &&
+          String(ep.nome).trim().toLowerCase() === nome.toLowerCase() &&
+          String(ep.tamanho_variacao || '').trim() === finalTamanho
+        ) {
+          return Utils.responseError(
+            'Já existe um produto ativo com a mesma combinação de Nome, Categoria e Tamanho ("' + nome + '" / "' + finalTamanho + '").'
+          );
+        }
+      }
+
+      var estoqueInicial = Math.max(0, parseInt(payload.estoque_inicial, 10) || 0);
+      var estoqueMinimo = Math.max(0, parseInt(payload.estoque_minimo, 10) || 0);
+      var now = Utils.nowIso();
+      var produtoId = Utils.generateId('PRD');
+
+      // 1. Gravar na aba Produtos
+      SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_PRODUTOS, {
+        produto_id: produtoId,
+        nome: nome,
+        categoria_id: categoriaId,
+        tamanho_variacao: finalTamanho,
+        estoque_minimo: estoqueMinimo,
+        status: 'ATIVO',
+        criado_em: now,
+        atualizado_em: now
+      });
+
+      // 2. Se informado estoque_inicial > 0, registrar ENTRADA_INICIAL
+      if (estoqueInicial > 0) {
+        var movId = Utils.generateId('MOV');
+        var reqId = 'REQ-INIT-' + produtoId;
+        SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
+          movimentacao_id: movId,
+          request_id: reqId,
+          data_hora: now,
+          produto_id: produtoId,
+          tipo: 'ENTRADA_INICIAL',
+          quantidade: estoqueInicial,
+          responsavel: Utils.getUserEmail(),
+          observacao: 'Estoque inicial cadastrado na criação do produto'
+        });
+      }
+
+      SpreadsheetApp.flush();
+
+      // 3. Atualizar backup em JSON
+      var backupRes = BackupService.updateBackup();
+
+      var createdProduct = {
+        produto_id: produtoId,
+        nome: nome,
+        categoria_id: categoriaId,
+        categoria_nome: String(category.nome),
+        tamanho: finalTamanho,
+        unidade: 'unidade',
+        saldo_disponivel: estoqueInicial,
+        estoque_minimo: estoqueMinimo,
+        ativo: true,
+        criado_em: now,
+        atualizado_em: now
+      };
+
+      Utils.logInfo('Produto cadastrado com sucesso: ' + produtoId);
+      return Utils.responseSuccess(
+        createdProduct,
+        'Produto cadastrado com sucesso.',
+        backupRes.backupStatus,
+        backupRes.error || ''
+      );
+    } catch (err) {
+      Utils.logError('Erro ao cadastrar produto:', err);
+      return Utils.responseError('Falha ao cadastrar produto: ' + (err.message || String(err)));
+    } finally {
+      if (hasLock) lock.releaseLock();
+    }
+  },
+
+  /**
+   * Atualiza dados cadastrais de um produto.
+   */
+  updateProduct: function(id, payload) {
+    if (!id || !payload) return Utils.responseError('Identificador e payload são obrigatórios.');
+
+    var lock = LockService.getScriptLock();
+    var hasLock = false;
+
+    try {
+      hasLock = lock.waitLock(30000);
+      if (!hasLock) return Utils.responseError('Servidor ocupado. Tente novamente.');
+
+      var products = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
+      var targetProduct = null;
+      for (var i = 0; i < products.length; i++) {
+        if (String(products[i].produto_id) === String(id)) {
+          targetProduct = products[i];
+          break;
+        }
+      }
+
+      if (!targetProduct) return Utils.responseError('Produto não encontrado.');
+
+      var newName = payload.nome !== undefined ? String(payload.nome).trim() : String(targetProduct.nome);
+      var newCatId = payload.categoria_id !== undefined ? String(payload.categoria_id).trim() : String(targetProduct.categoria_id);
+      var newTamanho = payload.tamanho !== undefined ? String(payload.tamanho).trim() : String(targetProduct.tamanho_variacao || '');
+      var newMinStock = payload.estoque_minimo !== undefined ? Math.max(0, parseInt(payload.estoque_minimo, 10) || 0) : Number(targetProduct.estoque_minimo);
+
+      if (!newName) return Utils.responseError('O nome do produto não pode ficar em branco.');
+
+      // Validação de duplicidade se alterou nome, categoria ou tamanho
+      for (var j = 0; j < products.length; j++) {
+        var op = products[j];
+        if (
+          String(op.produto_id) !== String(id) &&
+          String(op.status).toUpperCase() === 'ATIVO' &&
+          String(op.categoria_id) === newCatId &&
+          String(op.nome).trim().toLowerCase() === newName.toLowerCase() &&
+          String(op.tamanho_variacao || '').trim() === newTamanho
+        ) {
+          return Utils.responseError('Já existe outro produto ativo com o mesmo Nome, Categoria e Tamanho.');
+        }
+      }
+
+      var now = Utils.nowIso();
+      SpreadsheetRepository.updateRowById(SpreadsheetRepository.SHEET_PRODUTOS, 'produto_id', id, {
+        nome: newName,
+        categoria_id: newCatId,
+        tamanho_variacao: newTamanho,
+        estoque_minimo: newMinStock,
+        atualizado_em: now
+      });
+
+      SpreadsheetApp.flush();
+      var backupRes = BackupService.updateBackup();
+
+      var stockMap = this.calculateStockMap();
+      var categories = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_CATEGORIAS);
+      var catName = 'Categoria Desconhecida';
+      for (var c = 0; c < categories.length; c++) {
+        if (String(categories[c].categoria_id) === newCatId) {
+          catName = String(categories[c].nome);
+          break;
+        }
+      }
+
+      var updated = {
+        produto_id: id,
+        nome: newName,
+        categoria_id: newCatId,
+        categoria_nome: catName,
+        tamanho: newTamanho,
+        unidade: 'unidade',
+        saldo_disponivel: stockMap[id] || 0,
+        estoque_minimo: newMinStock,
+        ativo: String(targetProduct.status).toUpperCase() === 'ATIVO',
+        criado_em: String(targetProduct.criado_em),
+        atualizado_em: now
+      };
+
+      return Utils.responseSuccess(updated, 'Produto atualizado com sucesso.', backupRes.backupStatus);
+    } catch (err) {
+      Utils.logError('Erro ao atualizar produto:', err);
+      return Utils.responseError('Falha ao atualizar produto: ' + (err.message || String(err)));
+    } finally {
+      if (hasLock) lock.releaseLock();
+    }
+  },
+
+  /**
+   * Desativa logicamente um produto (status = INATIVO).
+   * Nunca realiza exclusão física para preservar histórico auditável.
+   */
+  deactivateProduct: function(id) {
+    if (!id) return Utils.responseError('ID do produto é obrigatório.');
+
+    var lock = LockService.getScriptLock();
+    var hasLock = false;
+
+    try {
+      hasLock = lock.waitLock(30000);
+      if (!hasLock) return Utils.responseError('Servidor ocupado. Tente novamente.');
+
+      var updated = SpreadsheetRepository.updateRowById(
+        SpreadsheetRepository.SHEET_PRODUTOS,
+        'produto_id',
+        id,
+        {
+          status: 'INATIVO',
+          atualizado_em: Utils.nowIso()
+        }
+      );
+
+      if (!updated) return Utils.responseError('Produto não encontrado para desativação.');
+
+      SpreadsheetApp.flush();
+      var backupRes = BackupService.updateBackup();
+
+      return Utils.responseSuccess(null, 'Produto desativado com sucesso.', backupRes.backupStatus);
+    } catch (err) {
+      Utils.logError('Erro ao desativar produto:', err);
+      return Utils.responseError('Falha ao desativar produto: ' + (err.message || String(err)));
+    } finally {
+      if (hasLock) lock.releaseLock();
+    }
+  }
+};
