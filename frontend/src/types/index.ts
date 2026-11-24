@@ -71,6 +71,8 @@ export type MovementType =
   | 'ENTRADA_INICIAL'
   | 'ENTRADA'
   | 'SAIDA'
+  | 'AJUSTE_POSITIVO'
+  | 'AJUSTE_NEGATIVO'
   | 'AJUSTE';
 
 export interface Movement {

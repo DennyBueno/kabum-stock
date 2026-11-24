@@ -253,11 +253,12 @@ export class MockBackend implements IBackend {
         switch (curr.tipo) {
           case 'ENTRADA_INICIAL':
           case 'ENTRADA':
-            return acc + curr.quantidade;
-          case 'SAIDA':
-            return acc - curr.quantidade;
+          case 'AJUSTE_POSITIVO':
           case 'AJUSTE':
             return acc + curr.quantidade;
+          case 'SAIDA':
+          case 'AJUSTE_NEGATIVO':
+            return acc - curr.quantidade;
           default:
             return acc;
         }
@@ -463,7 +464,47 @@ export class MockBackend implements IBackend {
   async getMovements(filters?: MovementFilters): Promise<Movement[]> {
     await delay(this.latencyMs);
 
-    let list = [...this.movements];
+    // Agrupar movimentações por produto para cálculo cronológico dos saldos
+    const movementsByProduct = new Map<string, Movement[]>();
+    for (const m of this.movements) {
+      const list = movementsByProduct.get(m.produto_id) || [];
+      list.push({ ...m });
+      movementsByProduct.set(m.produto_id, list);
+    }
+
+    const calculatedList: Movement[] = [];
+
+    for (const [, pMovements] of movementsByProduct.entries()) {
+      // Ordenação determinística ascendente (data_hora asc, desempate por movimentacao_id asc)
+      pMovements.sort((a, b) => {
+        const timeDiff = new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime();
+        if (timeDiff !== 0) return timeDiff;
+        return a.movimentacao_id.localeCompare(b.movimentacao_id);
+      });
+
+      let runningBalance = 0;
+      for (const m of pMovements) {
+        m.saldo_anterior = runningBalance;
+        let delta = 0;
+        switch (m.tipo) {
+          case 'ENTRADA_INICIAL':
+          case 'ENTRADA':
+          case 'AJUSTE_POSITIVO':
+          case 'AJUSTE':
+            delta = m.quantidade;
+            break;
+          case 'SAIDA':
+          case 'AJUSTE_NEGATIVO':
+            delta = -m.quantidade;
+            break;
+        }
+        m.saldo_resultante = m.saldo_anterior + delta;
+        runningBalance = m.saldo_resultante;
+        calculatedList.push(m);
+      }
+    }
+
+    let list = calculatedList;
 
     if (filters?.produto_id) {
       list = list.filter((m) => m.produto_id === filters.produto_id);
@@ -480,10 +521,12 @@ export class MockBackend implements IBackend {
       list = list.filter((m) => new Date(m.data_hora).getTime() <= fim);
     }
 
-    // Retorna ordenado em ordem decrescente de data
-    return list.sort(
-      (a, b) => new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime()
-    );
+    // Retorna ordenado determinístico em ordem decrescente de data (desempate por movimentacao_id desc)
+    return list.sort((a, b) => {
+      const timeDiff = new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      return b.movimentacao_id.localeCompare(a.movimentacao_id);
+    });
   }
 
   async registerMovement(payload: RegisterMovementPayload): Promise<OperationResult<Movement>> {
@@ -526,7 +569,7 @@ export class MockBackend implements IBackend {
     // 4. Calcular saldo atual
     const currentStock = this.calculateCurrentStock(product.produto_id);
 
-    // 5. REGRA MANDATÓRIA: Bloqueio de saída maior que saldo disponível (Zero estoque negativo)
+    // 5. REGRA MANDATÓRIA: Bloqueio de saída ou ajuste negativo maior que saldo disponível (Zero estoque negativo)
     if (payload.tipo === 'SAIDA' && payload.quantidade > currentStock) {
       return {
         success: false,
@@ -534,10 +577,17 @@ export class MockBackend implements IBackend {
       };
     }
 
+    if (payload.tipo === 'AJUSTE_NEGATIVO' && payload.quantidade > currentStock) {
+      return {
+        success: false,
+        message: `Operação recusada: o ajuste negativo de ${payload.quantidade} unidade(s) é superior ao saldo disponível em estoque (${currentStock} unidade(s)).`,
+      };
+    }
+
     let resultingStock = currentStock;
-    if (payload.tipo === 'ENTRADA' || payload.tipo === 'ENTRADA_INICIAL') {
+    if (payload.tipo === 'ENTRADA' || payload.tipo === 'ENTRADA_INICIAL' || payload.tipo === 'AJUSTE_POSITIVO') {
       resultingStock = currentStock + payload.quantidade;
-    } else if (payload.tipo === 'SAIDA') {
+    } else if (payload.tipo === 'SAIDA' || payload.tipo === 'AJUSTE_NEGATIVO') {
       resultingStock = currentStock - payload.quantidade;
     } else if (payload.tipo === 'AJUSTE') {
       resultingStock = currentStock + payload.quantidade;

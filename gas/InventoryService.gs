@@ -28,27 +28,74 @@ var InventoryService = {
       };
     }
 
-    var list = [];
+    // Agrupar movimentações por produto para cálculo cronológico dos saldos
+    var movementsByProduct = {};
     for (var i = 0; i < rawMovements.length; i++) {
-      var m = rawMovements[i];
-      var pid = String(m.produto_id);
-      var prodInfo = prodMap[pid] || { nome: 'Produto Desconhecido', categoria_nome: '', tamanho: '' };
+      var rm = rawMovements[i];
+      var pid = String(rm.produto_id);
+      if (!movementsByProduct[pid]) {
+        movementsByProduct[pid] = [];
+      }
+      movementsByProduct[pid].push(rm);
+    }
 
-      list.push({
-        movimentacao_id: String(m.movimentacao_id),
-        request_id: String(m.request_id),
-        data_hora: String(m.data_hora),
-        produto_id: pid,
-        produto_nome: prodInfo.nome,
-        categoria_nome: prodInfo.categoria_nome,
-        tamanho: prodInfo.tamanho,
-        tipo: String(m.tipo),
-        quantidade: Number(m.quantidade) || 0,
-        saldo_anterior: 0, // Auditado dinamicamente
-        saldo_resultante: 0,
-        responsavel: String(m.responsavel || ''),
-        observacao: String(m.observacao || '')
-      });
+    var list = [];
+
+    // Calcular saldos cronológicos para cada produto
+    for (var prodId in movementsByProduct) {
+      if (Object.prototype.hasOwnProperty.call(movementsByProduct, prodId)) {
+        var pMovements = movementsByProduct[prodId];
+
+        // Ordenação determinística ascendente (data_hora asc, desempate por movimentacao_id asc)
+        pMovements.sort(function(a, b) {
+          var tDiff = new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime();
+          if (tDiff !== 0) return tDiff;
+          return String(a.movimentacao_id).localeCompare(String(b.movimentacao_id));
+        });
+
+        var runningBalance = 0;
+        for (var j = 0; j < pMovements.length; j++) {
+          var m = pMovements[j];
+          var qtd = Number(m.quantidade) || 0;
+          var saldoAnterior = runningBalance;
+          var delta = 0;
+
+          var mTipo = String(m.tipo).toUpperCase();
+          switch (mTipo) {
+            case 'ENTRADA_INICIAL':
+            case 'ENTRADA':
+            case 'AJUSTE_POSITIVO':
+            case 'AJUSTE':
+              delta = qtd;
+              break;
+            case 'SAIDA':
+            case 'AJUSTE_NEGATIVO':
+              delta = -qtd;
+              break;
+          }
+
+          var saldoResultante = saldoAnterior + delta;
+          runningBalance = saldoResultante;
+
+          var prodInfo = prodMap[prodId] || { nome: 'Produto Desconhecido', categoria_nome: '', tamanho: '' };
+
+          list.push({
+            movimentacao_id: String(m.movimentacao_id),
+            request_id: String(m.request_id),
+            data_hora: String(m.data_hora),
+            produto_id: prodId,
+            produto_nome: prodInfo.nome,
+            categoria_nome: prodInfo.categoria_nome,
+            tamanho: prodInfo.tamanho,
+            tipo: mTipo,
+            quantidade: qtd,
+            saldo_anterior: saldoAnterior,
+            saldo_resultante: saldoResultante,
+            responsavel: String(m.responsavel || ''),
+            observacao: String(m.observacao || '')
+          });
+        }
+      }
     }
 
     // Aplicação dos filtros
@@ -69,9 +116,11 @@ var InventoryService = {
       }
     }
 
-    // Ordenação decrescente de data/hora
+    // Ordenação determinística decrescente de data/hora (desempate por movimentacao_id desc)
     list.sort(function(a, b) {
-      return new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime();
+      var timeDiff = new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      return String(b.movimentacao_id).localeCompare(String(a.movimentacao_id));
     });
 
     return list;
@@ -90,7 +139,7 @@ var InventoryService = {
     if (!produtoId) return Utils.responseError('O ID do produto é obrigatório.');
 
     var tipo = String(payload.tipo || '').trim().toUpperCase();
-    var validTypes = ['ENTRADA', 'SAIDA', 'AJUSTE', 'ENTRADA_INICIAL'];
+    var validTypes = ['ENTRADA', 'SAIDA', 'AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO', 'AJUSTE', 'ENTRADA_INICIAL'];
     if (validTypes.indexOf(tipo) === -1) {
       return Utils.responseError('Tipo de movimentação inválido (' + tipo + ').');
     }
@@ -155,30 +204,38 @@ var InventoryService = {
         var exMov = existingMovements[e];
         if (String(exMov.produto_id) === produtoId) {
           var q = Number(exMov.quantidade) || 0;
-          switch (String(exMov.tipo)) {
+          switch (String(exMov.tipo).toUpperCase()) {
             case 'ENTRADA_INICIAL':
             case 'ENTRADA':
+            case 'AJUSTE_POSITIVO':
             case 'AJUSTE':
               currentStock += q;
               break;
             case 'SAIDA':
+            case 'AJUSTE_NEGATIVO':
               currentStock -= q;
               break;
           }
         }
       }
 
-      // 4. REGRA MANDATÓRIA: Bloqueio de saída superior ao saldo disponível
+      // 4. REGRA MANDATÓRIA: Bloqueio de saída ou ajuste negativo superior ao saldo disponível
       if (tipo === 'SAIDA' && quantidade > currentStock) {
         return Utils.responseError(
           'Operação recusada: a saída de ' + quantidade + ' unidade(s) é superior ao saldo disponível em estoque (' + currentStock + ' unidade(s)).'
         );
       }
 
+      if (tipo === 'AJUSTE_NEGATIVO' && quantidade > currentStock) {
+        return Utils.responseError(
+          'Operação recusada: o ajuste negativo de ' + quantidade + ' unidade(s) é superior ao saldo disponível em estoque (' + currentStock + ' unidade(s)).'
+        );
+      }
+
       var resultingStock = currentStock;
-      if (tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL') {
+      if (tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL' || tipo === 'AJUSTE_POSITIVO') {
         resultingStock = currentStock + quantidade;
-      } else if (tipo === 'SAIDA') {
+      } else if (tipo === 'SAIDA' || tipo === 'AJUSTE_NEGATIVO') {
         resultingStock = currentStock - quantidade;
       } else if (tipo === 'AJUSTE') {
         resultingStock = currentStock + quantidade;

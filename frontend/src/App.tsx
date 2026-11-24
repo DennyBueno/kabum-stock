@@ -11,9 +11,12 @@ import { Toast } from './components/ui/Toast';
 import { LoadingPage } from './pages/LoadingPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ProductsPage } from './pages/ProductsPage';
+import { MovementsPage } from './pages/MovementsPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { SettingsPage } from './pages/SettingsPage';
 
 function AppContent() {
-  const { currentPage, isLoading, initMessage, toast, hideToast, navigateTo } = useApp();
+  const { currentPage, isLoading, initMessage, toast, hideToast } = useApp();
 
   if (isLoading && currentPage === 'loading') {
     return <LoadingPage message={initMessage} />;
@@ -36,74 +39,9 @@ function AppContent() {
         {currentPage === 'loading' && <LoadingPage message={initMessage} />}
         {currentPage === 'dashboard' && <DashboardPage />}
         {currentPage === 'products' && <ProductsPage />}
-
-        {/* Placeholders das telas que serão detalhadas na Etapa 8 */}
-
-        {currentPage === 'movements' && (
-          <div style={{ padding: '2rem', maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>
-            <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>🔄 Módulo de Movimentações</h2>
-            <p style={{ color: 'var(--color-text-secondary)', marginBottom: '1.5rem' }}>
-              Este módulo será refinado na Etapa 8 (registro de entradas, saídas e ajustes com validação de saldo).
-            </p>
-            <button
-              onClick={() => navigateTo('dashboard')}
-              style={{
-                backgroundColor: 'var(--color-accent)',
-                color: '#fff',
-                padding: '0.5rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              Voltar ao Painel Geral
-            </button>
-          </div>
-        )}
-
-        {currentPage === 'history' && (
-          <div style={{ padding: '2rem', maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>
-            <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>📜 Histórico de Movimentações</h2>
-            <p style={{ color: 'var(--color-text-secondary)', marginBottom: '1.5rem' }}>
-              Listagem auditável completa de movimentações com filtros por período e tipo (Etapa 8).
-            </p>
-            <button
-              onClick={() => navigateTo('dashboard')}
-              style={{
-                backgroundColor: 'var(--color-accent)',
-                color: '#fff',
-                padding: '0.5rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              Voltar ao Painel Geral
-            </button>
-          </div>
-        )}
-
-        {currentPage === 'settings' && (
-          <div style={{ padding: '2rem', maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>
-            <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>⚙️ Configurações & Infraestrutura</h2>
-            <p style={{ color: 'var(--color-text-secondary)', marginBottom: '1.5rem' }}>
-              Detalhes das ScriptProperties, ID da planilha Google Sheets e status do arquivo backup.json.
-            </p>
-            <button
-              onClick={() => navigateTo('dashboard')}
-              style={{
-                backgroundColor: 'var(--color-accent)',
-                color: '#fff',
-                padding: '0.5rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              Voltar ao Painel Geral
-            </button>
-          </div>
-        )}
+        {currentPage === 'movements' && <MovementsPage />}
+        {currentPage === 'history' && <HistoryPage />}
+        {currentPage === 'settings' && <SettingsPage />}
       </main>
 
       {/* Notificação Toast */}

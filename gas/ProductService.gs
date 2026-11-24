@@ -22,10 +22,12 @@ var ProductService = {
       switch (String(m.tipo)) {
         case 'ENTRADA_INICIAL':
         case 'ENTRADA':
+        case 'AJUSTE_POSITIVO':
         case 'AJUSTE':
           stockMap[pid] += qtd;
           break;
         case 'SAIDA':
+        case 'AJUSTE_NEGATIVO':
           stockMap[pid] -= qtd;
           break;
       }

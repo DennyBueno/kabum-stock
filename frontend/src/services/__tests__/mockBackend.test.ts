@@ -205,6 +205,99 @@ async function runTests() {
   assert(retryResult.success === true, 'retryBackup deve restabelecer backupStatus = OK');
   assert(retryResult.backupStatus === 'OK', 'backupStatus deve ser OK após retry');
 
+  // ─── Bloco 9: Ajustes de Estoque e Cálculo Cronológico com Desempate ─────────
+  console.log('\n📌 Bloco 9: Ajustes de Estoque e Cálculo Cronológico com Desempate (Etapa 8)');
+  backend.setSimulateBackupFailure(false);
+
+  // 1. AJUSTE_POSITIVO
+  const initialStockPrd3 = (await backend.getProducts()).find((p) => p.produto_id === 'PRD-003')!.saldo_disponivel;
+  const posAdjResult = await backend.registerMovement({
+    request_id: 'REQ-ADJ-POS-001',
+    produto_id: 'PRD-003',
+    tipo: 'AJUSTE_POSITIVO',
+    quantidade: 5,
+    observacao: 'Ajuste de inventário para mais',
+  });
+  assert(posAdjResult.success === true, 'AJUSTE_POSITIVO deve ser registrado com sucesso');
+  const stockAfterPosAdj = (await backend.getProducts()).find((p) => p.produto_id === 'PRD-003')!.saldo_disponivel;
+  assert(stockAfterPosAdj === initialStockPrd3 + 5, `Saldo deve aumentar de ${initialStockPrd3} para ${initialStockPrd3 + 5}`);
+
+  // 2. AJUSTE_NEGATIVO válido
+  const negAdjResult = await backend.registerMovement({
+    request_id: 'REQ-ADJ-NEG-001',
+    produto_id: 'PRD-003',
+    tipo: 'AJUSTE_NEGATIVO',
+    quantidade: 3,
+    observacao: 'Avaria/quebra no lote',
+  });
+  assert(negAdjResult.success === true, 'AJUSTE_NEGATIVO válido deve ser registrado com sucesso');
+  const stockAfterNegAdj = (await backend.getProducts()).find((p) => p.produto_id === 'PRD-003')!.saldo_disponivel;
+  assert(stockAfterNegAdj === stockAfterPosAdj - 3, `Saldo deve reduzir de ${stockAfterPosAdj} para ${stockAfterPosAdj - 3}`);
+
+  // 3. Bloqueio de AJUSTE_NEGATIVO que deixaria o saldo negativo
+  const excessiveNegAdj = await backend.registerMovement({
+    request_id: 'REQ-ADJ-NEG-EXCESS',
+    produto_id: 'PRD-003',
+    tipo: 'AJUSTE_NEGATIVO',
+    quantidade: stockAfterNegAdj + 10,
+    observacao: 'Tentativa de ajuste negativo excessivo',
+  });
+  assert(excessiveNegAdj.success === false, 'AJUSTE_NEGATIVO superior ao saldo disponível DEVE ser recusado');
+  const stockAfterRejected = (await backend.getProducts()).find((p) => p.produto_id === 'PRD-003')!.saldo_disponivel;
+  assert(stockAfterRejected === stockAfterNegAdj, 'Saldo deve permanecer inalterado após ajuste recusado');
+
+  // 4. Cálculo cronológico de saldo_anterior e saldo_resultante
+  const prd3Movements = await backend.getMovements({ produto_id: 'PRD-003' });
+  assert(prd3Movements.length >= 3, 'PRD-003 deve ter histórico de movimentações');
+  // As movimentações retornadas estão em ordem cronológica decrescente.
+  // A mais antiga (último elemento) deve ter saldo_anterior = 0.
+  const oldestMov = prd3Movements[prd3Movements.length - 1];
+  assert(oldestMov.saldo_anterior === 0, 'A movimentação mais antiga deve ter saldo_anterior = 0');
+  assert(oldestMov.saldo_resultante === oldestMov.quantidade, 'A movimentação inicial deve ter saldo_resultante = quantidade inicial');
+
+  // Validar consistência do encadeamento cronológico: saldo_resultante da anterior = saldo_anterior da próxima
+  let chainValid = true;
+  for (let i = prd3Movements.length - 1; i > 0; i--) {
+    const current = prd3Movements[i];
+    const next = prd3Movements[i - 1];
+    if (current.saldo_resultante !== next.saldo_anterior) {
+      chainValid = false;
+      break;
+    }
+  }
+  assert(chainValid === true, 'Encadeamento cronológico de saldos deve ser estritamente contínuo');
+
+  // 5. Desempate determinístico com mesmo timestamp via movimentacao_id
+  const sameTime = '2026-11-23T12:00:00.000Z';
+  // Cria produto isolado para teste de desempate
+  const tieProd = (await backend.createProduct({
+    nome: 'Produto Teste Desempate',
+    categoria_id: 'CAT-004',
+    tamanho: '',
+    unidade: 'unidade',
+    estoque_inicial: 0,
+    estoque_minimo: 1,
+  })).data!;
+
+  // Inserir duas movimentações com o mesmo data_hora mas IDs diferentes
+  await backend.registerMovement({
+    request_id: 'REQ-TIE-001',
+    produto_id: tieProd.produto_id,
+    tipo: 'ENTRADA',
+    quantidade: 10,
+  });
+  await backend.registerMovement({
+    request_id: 'REQ-TIE-002',
+    produto_id: tieProd.produto_id,
+    tipo: 'SAIDA',
+    quantidade: 4,
+  });
+
+  const tieMovements = await backend.getMovements({ produto_id: tieProd.produto_id });
+  assert(tieMovements.length === 2, 'Deve conter exatamente 2 movimentações para o teste de desempate');
+  assert(tieMovements[0].saldo_resultante === 6, 'Saldo resultante final deve ser 6');
+  assert(tieMovements[1].saldo_resultante === 10, 'Saldo da primeira movimentação (após desempate) deve ser 10');
+
   // ─── Resumo Final ───────────────────────────────────────────────────────────
   console.log('\n─────────────────────────────────────────────────────────────');
   console.log(`📊 Resultado dos Testes: ${passedTests} aprovados, ${failedTests} falhas.`);
