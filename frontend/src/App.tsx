@@ -10,6 +10,7 @@ import { BackupWarning } from './components/Layout/BackupWarning';
 import { Toast } from './components/ui/Toast';
 import { LoadingPage } from './pages/LoadingPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { ProductsPage } from './pages/ProductsPage';
 
 function AppContent() {
   const { currentPage, isLoading, initMessage, toast, hideToast, navigateTo } = useApp();
@@ -34,29 +35,9 @@ function AppContent() {
       <main style={{ flex: 1 }}>
         {currentPage === 'loading' && <LoadingPage message={initMessage} />}
         {currentPage === 'dashboard' && <DashboardPage />}
+        {currentPage === 'products' && <ProductsPage />}
 
-        {/* Placeholders das telas que serão detalhadas nas Etapas 7 e 8 */}
-        {currentPage === 'products' && (
-          <div style={{ padding: '2rem', maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>
-            <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>📦 Módulo de Produtos</h2>
-            <p style={{ color: 'var(--color-text-secondary)', marginBottom: '1.5rem' }}>
-              Este módulo será refinado na Etapa 7 (listagem, filtros de busca, modal de cadastro com tamanhos).
-            </p>
-            <button
-              onClick={() => navigateTo('dashboard')}
-              style={{
-                backgroundColor: 'var(--color-accent)',
-                color: '#fff',
-                padding: '0.5rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              Voltar ao Painel Geral
-            </button>
-          </div>
-        )}
+        {/* Placeholders das telas que serão detalhadas na Etapa 8 */}
 
         {currentPage === 'movements' && (
           <div style={{ padding: '2rem', maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>

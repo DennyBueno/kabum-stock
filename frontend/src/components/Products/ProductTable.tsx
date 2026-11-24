@@ -1,0 +1,213 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// frontend/src/components/Products/ProductTable.tsx
+// Tabela de exibição de produtos com indicadores visuais de estoque baixo e ações.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import React from 'react';
+import type { Product } from '../../types';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+
+interface ProductTableProps {
+  products: Product[];
+  onEdit: (product: Product) => void;
+  onDeactivate: (product: Product) => void;
+}
+
+export const ProductTable: React.FC<ProductTableProps> = ({
+  products,
+  onEdit,
+  onDeactivate,
+}) => {
+  if (products.length === 0) {
+    return (
+      <div
+        style={{
+          backgroundColor: 'var(--color-bg-surface)',
+          border: '1px solid var(--color-border)',
+          borderRadius: 'var(--radius-md)',
+          padding: '3rem 1.5rem',
+          textAlign: 'center',
+          color: 'var(--color-text-secondary)',
+        }}
+      >
+        <span style={{ fontSize: '2rem', display: 'block', marginBottom: '0.5rem' }}>🔍</span>
+        <div style={{ fontWeight: 600, fontSize: '1rem', color: 'var(--color-text-primary)' }}>
+          Nenhum produto encontrado
+        </div>
+        <p style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>
+          Tente ajustar os termos de pesquisa ou o filtro de categoria selecionado.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        backgroundColor: 'var(--color-bg-surface)',
+        border: '1px solid var(--color-border)',
+        borderRadius: 'var(--radius-md)',
+        overflow: 'hidden',
+      }}
+    >
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.875rem' }}>
+          <thead>
+            <tr
+              style={{
+                backgroundColor: 'var(--color-bg-elevated)',
+                borderBottom: '1px solid var(--color-border)',
+                color: 'var(--color-text-secondary)',
+                fontSize: '0.78rem',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+              }}
+            >
+              <th style={{ padding: '0.75rem 1rem' }}>Produto</th>
+              <th style={{ padding: '0.75rem 1rem' }}>Categoria</th>
+              <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Tamanho</th>
+              <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Saldo Atual</th>
+              <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Estoque Mínimo</th>
+              <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Situação</th>
+              <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((p) => {
+              const isLowStock = p.ativo && p.saldo_disponivel <= p.estoque_minimo;
+              const isOutOfStock = p.ativo && p.saldo_disponivel === 0;
+
+              return (
+                <tr
+                  key={p.produto_id}
+                  style={{
+                    borderBottom: '1px solid var(--color-border)',
+                    backgroundColor: !p.ativo
+                      ? 'rgba(0, 0, 0, 0.2)'
+                      : isLowStock
+                      ? 'rgba(127, 29, 29, 0.12)'
+                      : 'transparent',
+                    transition: 'background-color var(--transition-fast)',
+                  }}
+                >
+                  {/* Nome do Produto */}
+                  <td style={{ padding: '0.85rem 1rem' }}>
+                    <div style={{ fontWeight: 600, color: p.ativo ? 'var(--color-text-primary)' : 'var(--color-text-muted)' }}>
+                      {p.nome}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>
+                      {p.produto_id}
+                    </div>
+                  </td>
+
+                  {/* Categoria */}
+                  <td style={{ padding: '0.85rem 1rem', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                    <Badge variant="neutral" size="sm">
+                      {p.categoria_nome}
+                    </Badge>
+                  </td>
+
+                  {/* Tamanho */}
+                  <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                    {p.tamanho ? (
+                      <span
+                        style={{
+                          backgroundColor: 'var(--color-bg-elevated)',
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: 'var(--radius-sm)',
+                          fontWeight: 700,
+                          fontSize: '0.8rem',
+                          color: 'var(--color-accent-light)',
+                        }}
+                      >
+                        {p.tamanho}
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--color-text-muted)' }}>—</span>
+                    )}
+                  </td>
+
+                  {/* Saldo Atual */}
+                  <td
+                    style={{
+                      padding: '0.85rem 1rem',
+                      textAlign: 'right',
+                      fontWeight: 700,
+                      fontSize: '1rem',
+                      color: isOutOfStock
+                        ? 'var(--color-danger)'
+                        : isLowStock
+                        ? 'var(--color-warning)'
+                        : 'var(--color-text-primary)',
+                    }}
+                  >
+                    {p.saldo_disponivel}{' '}
+                    <span style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--color-text-muted)' }}>
+                      {p.unidade}
+                    </span>
+                  </td>
+
+                  {/* Estoque Mínimo */}
+                  <td style={{ padding: '0.85rem 1rem', textAlign: 'right', color: 'var(--color-text-secondary)' }}>
+                    {p.estoque_minimo}
+                  </td>
+
+                  {/* Indicador Visual de Situação */}
+                  <td style={{ padding: '0.85rem 1rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    {!p.ativo ? (
+                      <Badge variant="neutral" size="sm">
+                        Inativo
+                      </Badge>
+                    ) : isOutOfStock ? (
+                      <Badge variant="danger" size="sm">
+                        🚫 Esgotado
+                      </Badge>
+                    ) : isLowStock ? (
+                      <Badge variant="warning" size="sm">
+                        ⚠️ Estoque Baixo
+                      </Badge>
+                    ) : (
+                      <Badge variant="success" size="sm">
+                        ✓ Normal
+                      </Badge>
+                    )}
+                  </td>
+
+                  {/* Ações */}
+                  <td style={{ padding: '0.85rem 1rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {p.ativo ? (
+                      <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => onEdit(p)}
+                          title="Editar dados do produto"
+                        >
+                          ✏️ Editar
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onDeactivate(p)}
+                          title="Desativar produto"
+                          style={{ color: 'var(--color-danger)' }}
+                        >
+                          🗑️
+                        </Button>
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                        Preservado
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};

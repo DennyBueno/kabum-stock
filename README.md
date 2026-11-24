@@ -170,7 +170,7 @@ O script validará que todos os scripts e folhas de estilo foram incorporados di
 | **Etapa 4** | Backend: `ProductService`, validações e integridade | ✅ **Concluída** |
 | **Etapa 5** | Backend: `InventoryService`, cálculo dinâmico de saldos e `LockService` | ✅ **Concluída** |
 | **Etapa 6** | Frontend: Layout principal, navegação local e Dashboard de indicadores | ✅ **Concluída** |
-| **Etapa 7** | Frontend: Módulo completo de Produtos (busca, filtros e tamanhos) | ⏳ Pendente |
+| **Etapa 7** | Frontend: Módulo completo de Produtos (busca, filtros e tamanhos) | ✅ **Concluída** |
 | **Etapa 8** | Frontend: Movimentações, histórico auditável e contingência de backup | ⏳ Pendente |
 | **Etapa 9** | Build final, deploy via clasp, testes integrados reais e evidências | ⏳ Pendente |
 

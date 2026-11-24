@@ -1,0 +1,311 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// frontend/src/components/Products/ProductFormModal.tsx
+// Formulário modal para cadastro e edição de produtos, com seletor de tamanhos.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import React, { useState, useEffect } from 'react';
+import type { Category, CreateProductPayload, Product, ShirtSize, UpdateProductPayload } from '../../types';
+import { COMPANY_CONFIG } from '../../config/company.config';
+import { Modal } from '../ui/Modal';
+import { Input } from '../ui/Input';
+import { Select } from '../ui/Select';
+import { Button } from '../ui/Button';
+
+interface ProductFormModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  categories: Category[];
+  productToEdit?: Product | null;
+  onSubmitCreate: (payload: CreateProductPayload) => Promise<boolean>;
+  onSubmitEdit: (id: string, payload: UpdateProductPayload) => Promise<boolean>;
+  isLoading?: boolean;
+}
+
+const SHIRT_SIZES: ShirtSize[] = ['P', 'M', 'G', 'GG', 'XG'];
+
+export const ProductFormModal: React.FC<ProductFormModalProps> = ({
+  isOpen,
+  onClose,
+  categories,
+  productToEdit,
+  onSubmitCreate,
+  onSubmitEdit,
+  isLoading = false,
+}) => {
+  const isEditing = Boolean(productToEdit);
+
+  // Form states
+  const [nome, setNome] = useState('');
+  const [categoriaId, setCategoriaId] = useState('');
+  const [tamanho, setTamanho] = useState<ShirtSize | ''>('');
+  const [unidade, setUnidade] = useState(COMPANY_CONFIG.defaults.unit);
+  const [estoqueInicial, setEstoqueInicial] = useState<number>(0);
+  const [estoqueMinimo, setEstoqueMinimo] = useState<number>(COMPANY_CONFIG.defaults.minStock);
+
+  // Validation errors
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // Reset or populate fields when opening or changing productToEdit
+  useEffect(() => {
+    if (!isOpen) {
+      setErrors({});
+      return;
+    }
+
+    if (productToEdit) {
+      setNome(productToEdit.nome);
+      setCategoriaId(productToEdit.categoria_id);
+      setTamanho(productToEdit.tamanho as ShirtSize || '');
+      setUnidade(productToEdit.unidade || COMPANY_CONFIG.defaults.unit);
+      setEstoqueMinimo(productToEdit.estoque_minimo);
+      setEstoqueInicial(0); // Não editável diretamente
+    } else {
+      setNome('');
+      const firstCat = categories[0]?.categoria_id || '';
+      setCategoriaId(firstCat);
+      setTamanho(firstCat && isShirtCategory(firstCat) ? 'M' : '');
+      setUnidade(COMPANY_CONFIG.defaults.unit);
+      setEstoqueInicial(0);
+      setEstoqueMinimo(COMPANY_CONFIG.defaults.minStock);
+    }
+    setErrors({});
+  }, [isOpen, productToEdit, categories]);
+
+  function isShirtCategory(catId: string): boolean {
+    const cat = categories.find((c) => c.categoria_id === catId);
+    return Boolean(cat && (cat.exige_tamanho || cat.nome.toLowerCase() === 'camisetas'));
+  }
+
+  const selectedCategoryRequiresSize = isShirtCategory(categoriaId);
+
+  const handleCategoryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newCatId = e.target.value;
+    setCategoriaId(newCatId);
+    if (isShirtCategory(newCatId)) {
+      if (!tamanho) setTamanho('M');
+    } else {
+      setTamanho('');
+    }
+  };
+
+  const validate = (): boolean => {
+    const errs: Record<string, string> = {};
+
+    if (!nome.trim()) {
+      errs.nome = 'O nome do produto é obrigatório.';
+    }
+
+    if (!categoriaId) {
+      errs.categoriaId = 'Selecione uma categoria válida.';
+    }
+
+    if (selectedCategoryRequiresSize && !tamanho) {
+      errs.tamanho = 'Para Camisetas, o tamanho é obrigatório (P, M, G, GG, XG).';
+    }
+
+    if (!isEditing) {
+      if (estoqueInicial < 0 || !Number.isInteger(Number(estoqueInicial))) {
+        errs.estoqueInicial = 'O estoque inicial deve ser um número inteiro maior ou igual a zero.';
+      }
+    }
+
+    if (estoqueMinimo < 0 || !Number.isInteger(Number(estoqueMinimo))) {
+      errs.estoqueMinimo = 'O estoque mínimo deve ser um número inteiro maior ou igual a zero.';
+    }
+
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validate()) return;
+
+    if (isEditing && productToEdit) {
+      const payload: UpdateProductPayload = {
+        nome: nome.trim(),
+        categoria_id: categoriaId,
+        tamanho: selectedCategoryRequiresSize ? tamanho : '',
+        unidade: unidade.trim() || COMPANY_CONFIG.defaults.unit,
+        estoque_minimo: Number(estoqueMinimo),
+      };
+      const ok = await onSubmitEdit(productToEdit.produto_id, payload);
+      if (ok) onClose();
+    } else {
+      const payload: CreateProductPayload = {
+        nome: nome.trim(),
+        categoria_id: categoriaId,
+        tamanho: selectedCategoryRequiresSize ? tamanho : '',
+        unidade: unidade.trim() || COMPANY_CONFIG.defaults.unit,
+        estoque_inicial: Number(estoqueInicial),
+        estoque_minimo: Number(estoqueMinimo),
+      };
+      const ok = await onSubmitCreate(payload);
+      if (ok) onClose();
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEditing ? 'Editar Produto' : 'Novo Produto'}
+      maxWidth={520}
+    >
+      <form onSubmit={handleSubmit} noValidate>
+        {/* Nome do Produto */}
+        <Input
+          label="Nome do Produto *"
+          placeholder="Ex: Camiseta Caveira Rock Clássico, Cerveja IPA..."
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          error={errors.nome}
+          disabled={isLoading}
+          autoFocus
+        />
+
+        {/* Categoria */}
+        <Select
+          label="Categoria *"
+          value={categoriaId}
+          onChange={handleCategoryChange}
+          options={categories.map((c) => ({
+            value: c.categoria_id,
+            label: c.nome,
+          }))}
+          error={errors.categoriaId}
+          disabled={isLoading}
+        />
+
+        {/* Seletor de Tamanho: Exibido EXCLUSIVAMENTE para a categoria Camisetas */}
+        {selectedCategoryRequiresSize && (
+          <div style={{ marginBottom: '1rem' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                color: errors.tamanho ? 'var(--color-danger)' : 'var(--color-accent-light)',
+                marginBottom: '0.4rem',
+              }}
+            >
+              Tamanho da Camiseta *
+            </label>
+
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {SHIRT_SIZES.map((size) => {
+                const isSelected = tamanho === size;
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => setTamanho(size)}
+                    disabled={isLoading}
+                    style={{
+                      flex: 1,
+                      minWidth: '54px',
+                      padding: '0.55rem 0.5rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: isSelected
+                        ? '2px solid var(--color-accent)'
+                        : '1px solid var(--color-border)',
+                      backgroundColor: isSelected
+                        ? 'var(--color-accent)'
+                        : 'var(--color-bg-elevated)',
+                      color: isSelected ? '#ffffff' : 'var(--color-text-primary)',
+                      fontWeight: 700,
+                      fontSize: '0.9rem',
+                      cursor: isLoading ? 'not-allowed' : 'pointer',
+                      transition: 'all var(--transition-fast)',
+                    }}
+                  >
+                    {size}
+                  </button>
+                );
+              })}
+            </div>
+
+            {errors.tamanho ? (
+              <span style={{ fontSize: '0.75rem', color: 'var(--color-danger)', marginTop: '0.25rem', display: 'block' }}>
+                {errors.tamanho}
+              </span>
+            ) : (
+              <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: '0.25rem', display: 'block' }}>
+                Variação obrigatória para a categoria Camisetas
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Unidade de Medida */}
+        <Input
+          label="Unidade de Medida"
+          placeholder="Ex: unidade, garrafa, lata..."
+          value={unidade}
+          onChange={(e) => setUnidade(e.target.value)}
+          disabled={isLoading}
+          helperText="Ex: unidade, lata, garrafa, pacote."
+        />
+
+        <div style={{ display: 'grid', gridTemplateColumns: isEditing ? '1fr' : '1fr 1fr', gap: '1rem' }}>
+          {/* Estoque Inicial (apenas no cadastro) */}
+          {!isEditing && (
+            <Input
+              label="Estoque Inicial"
+              type="number"
+              min="0"
+              step="1"
+              value={estoqueInicial}
+              onChange={(e) => setEstoqueInicial(parseInt(e.target.value, 10) || 0)}
+              error={errors.estoqueInicial}
+              disabled={isLoading}
+              helperText="Registra ENTRADA_INICIAL."
+            />
+          )}
+
+          {/* Estoque Mínimo para Alerta */}
+          <Input
+            label="Estoque Mínimo *"
+            type="number"
+            min="0"
+            step="1"
+            value={estoqueMinimo}
+            onChange={(e) => setEstoqueMinimo(parseInt(e.target.value, 10) || 0)}
+            error={errors.estoqueMinimo}
+            disabled={isLoading}
+            helperText="Gera alerta de reposição."
+          />
+        </div>
+
+        {/* Botões de Ação */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '0.75rem',
+            marginTop: '1.5rem',
+            paddingTop: '1rem',
+            borderTop: '1px solid var(--color-border)',
+          }}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            disabled={isLoading}
+          >
+            Cancelar
+          </Button>
+
+          <Button
+            type="submit"
+            variant="primary"
+            isLoading={isLoading}
+          >
+            {isEditing ? 'Salvar Alterações' : 'Cadastrar Produto'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
