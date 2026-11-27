@@ -61,7 +61,7 @@ export class MockBackend implements IBackend {
       schemaVersion: '1.0.0',
       initializedAt: new Date().toISOString(),
       lastBackupAt: new Date().toISOString(),
-      userEmail: 'dev.local@kabumrockbar.com',
+      userEmail: 'dev.local@kabumstock.com',
       companyName: COMPANY_CONFIG.companyName,
     };
 
@@ -129,7 +129,7 @@ export class MockBackend implements IBackend {
       },
       {
         produto_id: 'PRD-004',
-        nome: 'Palheta Kabum Rock Bar',
+        nome: 'Palheta Kabum Stock',
         categoria_id: catAcessorios.categoria_id,
         categoria_nome: catAcessorios.nome,
         tamanho: '',
@@ -224,7 +224,7 @@ export class MockBackend implements IBackend {
         request_id: 'REQ-INIT-005',
         data_hora: now,
         produto_id: 'PRD-004',
-        produto_nome: 'Palheta Kabum Rock Bar',
+        produto_nome: 'Palheta Kabum Stock',
         categoria_nome: 'Acessórios',
         tamanho: '',
         tipo: 'ENTRADA_INICIAL',

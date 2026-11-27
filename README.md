@@ -1,6 +1,6 @@
 # 🎸 Kabum Stock
 
-> **Protótipo Web de Controle Simplificado de Estoque para a Kabum Rock Bar**  
+> **Protótipo Web de Controle Simplificado de Estoque para a Kabum Stock**  
 > Desenvolvido como projeto acadêmico da **Atividade Extensionista II** do curso de Análise e Desenvolvimento de Sistemas (ADS).
 
 ![Contexto](https://img.shields.io/badge/Projeto-Acad%C3%AAmico%20(ADS)-blue)
@@ -15,7 +15,7 @@
 ## 📋 Visão Geral
 
 ### Problema
-O controle de estoque da **Kabum Rock Bar** (loja/bar de pequeno porte) é realizado atualmente por meio de planilhas e anotações manuais. Embora a responsável procure manter os registros atualizados, ocorrem divergências eventuais entre o estoque físico e as quantidades anotadas, além de lentidão para identificar produtos que atingiram o estoque mínimo de reposição.
+O controle de estoque da **Kabum Stock** (loja/bar de pequeno porte) é realizado atualmente por meio de planilhas e anotações manuais. Embora a responsável procure manter os registros atualizados, ocorrem divergências eventuais entre o estoque físico e as quantidades anotadas, além de lentidão para identificar produtos que atingiram o estoque mínimo de reposição.
 
 ### Objetivo
 Desenvolver um protótipo simples, funcional e de custo zero de infraestrutura que centralize o cadastro de produtos, o registro de entradas, saídas e ajustes, calcule o saldo em tempo real a partir do histórico e mantenha uma cópia de segurança em JSON no Google Drive.
@@ -46,7 +46,7 @@ Desenvolver um protótipo simples, funcional e de custo zero de infraestrutura q
 3. **Persistência Auditável:** A aba `Produtos` **não possui** coluna de quantidade estática independente. O saldo disponível é derivado matematicamente do histórico das movimentações (`ENTRADA_INICIAL`, `ENTRADA`, `SAIDA`, `AJUSTE`).
 4. **Concorrência Protegida:** Operações críticas de escrita utilizam `LockService.getScriptLock()` com timeout de até 30 segundos, prevenindo condições de corrida.
 5. **Idempotência Atômica:** O `request_id` enviado pelo frontend é consultado e gravado dentro da região crítica protegida pelo lock, prevenindo duplicidades em submissões repetidas.
-6. **Configuração Isolada:** Todos os dados da Kabum Rock Bar (nome, cores, categorias, tamanhos) ficam isolados em `frontend/src/config/company.config.ts`.
+6. **Configuração Isolada:** Todos os dados da Kabum Stock (nome, cores, categorias, tamanhos) ficam isolados em `frontend/src/config/company.config.ts`.
 7. **Isolamento de Ambientes:** As propriedades de cada usuário são gerenciadas por `PropertiesService.getUserProperties()`, permitindo que o desenvolvedor (ambiente Dev) e a responsável pela loja (produção) usem a mesma URL com dados e planilhas 100% isolados.
 
 ---
@@ -69,7 +69,7 @@ kabum-stock/
 │       ├── main.tsx                     # Ponto de entrada React (StrictMode)
 │       ├── App.tsx                      # Componente inicial com navegação por estado local
 │       ├── config/
-│       │   └── company.config.ts        # Configuração centralizada da Kabum Rock Bar
+│       │   └── company.config.ts        # Configuração centralizada da Kabum Stock
 │       ├── types/
 │       │   ├── index.ts                 # Tipos do domínio (Category, Product, Movement, etc.)
 │       │   └── gas.d.ts                # Tipagens do google.script.run

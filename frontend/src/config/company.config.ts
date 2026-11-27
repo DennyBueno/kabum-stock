@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Configuração Centralizada da Empresa — Kabum Rock Bar
+// Configuração Centralizada da Empresa — Kabum Stock
 // Protótipo acadêmico · Atividade Extensionista II (ADS)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -20,7 +20,7 @@ export interface CompanyConfig {
     textPrimary: string;   // Texto principal (#f9fafb)
     textSecondary: string; // Texto secundário (#9ca3af)
     textMuted: string;     // Texto esmaecido (#6b7280)
-    accent: string;        // Roxo Rock Bar (#7c3aed)
+    accent: string;        // Roxo institucional (#7c3aed)
     accentLight: string;   // Roxo claro (#a78bfa)
     accentHover: string;   // Roxo escuro (#6d28d9)
     warning: string;       // Amarelo atenção (#f59e0b)
@@ -36,8 +36,8 @@ export interface CompanyConfig {
 }
 
 export const COMPANY_CONFIG: CompanyConfig = {
-  companyName: 'Kabum Rock Bar',
-  appName: 'Kabum Stock',
+  companyName: 'Kabum Stock',
+  appName: 'Gestão de Estoque',
   version: '1.0.0',
   theme: {
     bgBase: '#111827',

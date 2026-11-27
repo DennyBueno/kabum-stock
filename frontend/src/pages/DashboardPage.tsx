@@ -31,7 +31,7 @@ export const DashboardPage: React.FC = () => {
         <div>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Painel Geral</h1>
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem' }}>
-            Visão consolidada do estoque e alertas da Kabum Rock Bar
+            Visão consolidada do estoque e alertas da Kabum Stock
           </p>
         </div>
 

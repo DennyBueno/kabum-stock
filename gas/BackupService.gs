@@ -58,7 +58,7 @@ var BackupService = {
 
     return {
       metadata: {
-        empresa: 'Kabum Rock Bar',
+        empresa: 'Kabum Stock',
         aplicacao: 'Kabum Stock',
         versao: '1.0.0',
         gerado_em: Utils.nowIso(),

@@ -31,7 +31,7 @@ var Utils = {
     } catch (e) {
       // Ignora falha de permissão e retorna padrão
     }
-    return 'usuario@kabumrockbar.com';
+    return 'usuario@kabumstock.com';
   },
 
   /**

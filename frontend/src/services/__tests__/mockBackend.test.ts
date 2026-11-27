@@ -32,7 +32,7 @@ async function runTests() {
   console.log('📌 Bloco 1: Inicialização e Configuração');
   const initResult = await backend.initialize();
   assert(initResult.success === true, 'Inicialização deve retornar success: true');
-  assert(initResult.data?.companyName === 'Kabum Rock Bar', 'Nome da empresa deve ser "Kabum Rock Bar"');
+  assert(initResult.data?.companyName === 'Kabum Stock', 'Nome da empresa deve ser "Kabum Stock"');
 
   const categories = await backend.getCategories();
   assert(categories.length === 6, 'Deve retornar exatamente as 6 categorias iniciais');
@@ -482,7 +482,7 @@ async function runTests() {
     saldo_anterior: 0,
     saldo_resultante: 10,
     ordem_registro: 1, // Gravada PRIMEIRO
-    responsavel: 'auditor@kabumrockbar.com',
+    responsavel: 'auditor@kabumstock.com',
     observacao: 'Entrada de 10 gravada primeiro',
   };
 
@@ -499,7 +499,7 @@ async function runTests() {
     saldo_anterior: 10,
     saldo_resultante: 0,
     ordem_registro: 2, // Gravada DEPOIS
-    responsavel: 'auditor@kabumrockbar.com',
+    responsavel: 'auditor@kabumstock.com',
     observacao: 'Saída de 10 gravada depois',
   };
 

@@ -7,10 +7,10 @@ var Initialization = {
   FOLDER_NAME: 'Kabum Stock',
   SPREADSHEET_NAME: 'Kabum Stock - Banco de Dados',
   SCHEMA_VERSION: '1.0.0',
-  COMPANY_NAME: 'Kabum Rock Bar',
+  COMPANY_NAME: 'Kabum Stock',
 
   /**
-   * Categorias iniciais da Kabum Rock Bar (espelho fiel de company.config.ts).
+   * Categorias iniciais da Kabum Stock (espelho fiel de company.config.ts).
    */
   INITIAL_CATEGORIES: [
     { nome: 'Camisetas', exige_tamanho: true, variacoes: 'P|M|G|GG|XG' },
