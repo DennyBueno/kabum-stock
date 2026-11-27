@@ -15,6 +15,7 @@ import type { IBackend } from './backend.ts';
 import { COMPANY_CONFIG } from '../config/company.config.ts';
 import type {
   AppConfig,
+  BackupStatus,
   Category,
   CreateProductPayload,
   DashboardStats,
@@ -38,6 +39,17 @@ export class MockBackend implements IBackend {
   private config: AppConfig;
   private latencyMs: number;
   private simulateBackupFailures: boolean = false;
+  /**
+   * Contador monotônico de ordem_registro.
+   * Inicializado com 6 para refletir as 6 movimentações de seed (ordens 1–6).
+   * CORREÇÃO 2: substitui o desempate por movimentacao_id (UUID aleatório).
+   */
+  private lastOrdemRegistro: number = 0;
+  /** Watermark da última ordem de movimentação contemplada com sucesso no backup. */
+  private lastBackupOrdemRegistro: number = 0;
+  private backupFileExists: boolean = true;
+  private backupFileTrashed: boolean = false;
+  private simulateTimeout: boolean = false;
 
   constructor(latencyMs: number = 250) {
     this.latencyMs = latencyMs;
@@ -155,6 +167,7 @@ export class MockBackend implements IBackend {
         quantidade: 15,
         saldo_anterior: 0,
         saldo_resultante: 15,
+        ordem_registro: 1,
         responsavel: this.config.userEmail,
         observacao: 'Carga inicial de estoque (MOCK)',
       },
@@ -170,6 +183,7 @@ export class MockBackend implements IBackend {
         quantidade: 3,
         saldo_anterior: 15,
         saldo_resultante: 12,
+        ordem_registro: 2,
         responsavel: this.config.userEmail,
         observacao: 'Saída de teste (MOCK)',
       },
@@ -185,6 +199,7 @@ export class MockBackend implements IBackend {
         quantidade: 4, // Abaixo do mínimo de 5 -> Alerta de estoque baixo!
         saldo_anterior: 0,
         saldo_resultante: 4,
+        ordem_registro: 3,
         responsavel: this.config.userEmail,
         observacao: 'Carga inicial (MOCK - Estoque Crítico)',
       },
@@ -200,6 +215,7 @@ export class MockBackend implements IBackend {
         quantidade: 24,
         saldo_anterior: 0,
         saldo_resultante: 24,
+        ordem_registro: 4,
         responsavel: this.config.userEmail,
         observacao: 'Lote 1 (MOCK)',
       },
@@ -215,6 +231,7 @@ export class MockBackend implements IBackend {
         quantidade: 50,
         saldo_anterior: 0,
         saldo_resultante: 50,
+        ordem_registro: 5,
         responsavel: this.config.userEmail,
         observacao: 'Pacote promocional (MOCK)',
       },
@@ -230,10 +247,16 @@ export class MockBackend implements IBackend {
         quantidade: 3, // Abaixo do mínimo de 8 -> Alerta de estoque baixo!
         saldo_anterior: 0,
         saldo_resultante: 3,
+        ordem_registro: 6,
         responsavel: this.config.userEmail,
         observacao: 'Carga inicial (MOCK - Estoque Crítico)',
       },
     ];
+    this.lastOrdemRegistro = 6;
+    this.lastBackupOrdemRegistro = 6;
+    this.backupFileExists = true;
+    this.backupFileTrashed = false;
+    this.simulateTimeout = false;
 
     // Montar os produtos com seus saldos dinamicamente calculados
     this.products = baseProducts.map((p) => ({
@@ -375,6 +398,10 @@ export class MockBackend implements IBackend {
     // 6. Se informado estoque_inicial > 0, registrar movimentação inicial atomicamente
     if (payload.estoque_inicial > 0) {
       const movementId = `MOV-${String(this.movements.length + 1).padStart(3, '0')}`;
+      const maxExisting = this.movements.reduce((max, m) => Math.max(max, m.ordem_registro ?? 0), 0);
+      const ordemRegistro = Math.max(this.lastOrdemRegistro, maxExisting) + 1;
+      this.lastOrdemRegistro = ordemRegistro;
+
       this.movements.push({
         movimentacao_id: movementId,
         request_id: `REQ-INIT-${newProductId}`,
@@ -387,6 +414,7 @@ export class MockBackend implements IBackend {
         quantidade: payload.estoque_inicial,
         saldo_anterior: 0,
         saldo_resultante: payload.estoque_inicial,
+        ordem_registro: ordemRegistro,
         responsavel: this.config.userEmail,
         observacao: 'Estoque inicial registrado no cadastro do produto.',
       });
@@ -395,6 +423,9 @@ export class MockBackend implements IBackend {
     // 7. Simular atualização do backup
     this.config.lastBackupAt = now;
     const backupStatus = this.simulateBackupFailures ? 'FAILED' : 'OK';
+    if (backupStatus === 'OK' && payload.estoque_inicial > 0) {
+      this.lastBackupOrdemRegistro = this.lastOrdemRegistro;
+    }
 
     return {
       success: true,
@@ -475,10 +506,12 @@ export class MockBackend implements IBackend {
     const calculatedList: Movement[] = [];
 
     for (const [, pMovements] of movementsByProduct.entries()) {
-      // Ordenação determinística ascendente (data_hora asc, desempate por movimentacao_id asc)
+      // CORREÇÃO 2: Ordenação ascendente por ordem_registro (critério determinístico confiável).
+      // Desempate por movimentacao_id apenas para compatibilidade com movimentações de seed sem ordem.
       pMovements.sort((a, b) => {
-        const timeDiff = new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime();
-        if (timeDiff !== 0) return timeDiff;
+        const ordemA = a.ordem_registro ?? 0;
+        const ordemB = b.ordem_registro ?? 0;
+        if (ordemA !== ordemB) return ordemA - ordemB;
         return a.movimentacao_id.localeCompare(b.movimentacao_id);
       });
 
@@ -521,10 +554,12 @@ export class MockBackend implements IBackend {
       list = list.filter((m) => new Date(m.data_hora).getTime() <= fim);
     }
 
-    // Retorna ordenado determinístico em ordem decrescente de data (desempate por movimentacao_id desc)
+    // Retorna em ordem decrescente de ordem_registro (mais recente primeiro).
+    // Desempate por movimentacao_id desc para seeds sem ordem_registro.
     return list.sort((a, b) => {
-      const timeDiff = new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime();
-      if (timeDiff !== 0) return timeDiff;
+      const ordemA = a.ordem_registro ?? 0;
+      const ordemB = b.ordem_registro ?? 0;
+      if (ordemA !== ordemB) return ordemB - ordemA;
       return b.movimentacao_id.localeCompare(a.movimentacao_id);
     });
   }
@@ -535,12 +570,85 @@ export class MockBackend implements IBackend {
     // 1. Idempotência: verificar se request_id já foi processado
     const existingMovement = this.movements.find((m) => m.request_id === payload.request_id);
     if (existingMovement) {
+      const prevObs = String(existingMovement.observacao || '').trim();
+      const newObs = String(payload.observacao || '').trim();
+
+      // CORREÇÃO 1: Validação de integridade estrita (produto, tipo, quantidade e observação)
+      if (
+        existingMovement.produto_id !== payload.produto_id ||
+        existingMovement.tipo !== payload.tipo ||
+        existingMovement.quantidade !== payload.quantidade ||
+        prevObs !== newObs
+      ) {
+        return {
+          success: false,
+          code: 'IDEMPOTENCY_CONFLICT',
+          message:
+            `Violação de integridade: o request_id "${payload.request_id}" já foi utilizado com parâmetros divergentes. ` +
+            `Não é permitido reutilizar um request_id com produto, tipo, quantidade ou observação diferentes.`,
+        };
+      }
+
+      // Verificação física simulada do backup
+      const isFileHealthy = this.backupFileExists && !this.backupFileTrashed;
+      const watermarkCovers = this.lastBackupOrdemRegistro >= (existingMovement.ordem_registro ?? 0);
+      const isBackupHealthy = !this.simulateBackupFailures && isFileHealthy && watermarkCovers;
+
+      let finalBackupStatus: BackupStatus = 'SKIPPED';
+      let backupMessage: string | undefined = undefined;
+
+      if (!isBackupHealthy) {
+        if (this.simulateBackupFailures) {
+          finalBackupStatus = 'FAILED';
+          backupMessage = 'Backup pendente falhou durante o reprocessamento.';
+        } else {
+          this.backupFileExists = true;
+          this.backupFileTrashed = false;
+          this.lastBackupOrdemRegistro = Math.max(
+            this.lastBackupOrdemRegistro,
+            existingMovement.ordem_registro ?? 0
+          );
+          finalBackupStatus = 'OK';
+        }
+      }
+
       return {
         success: true,
         data: existingMovement,
-        message: 'Movimentação já processada anteriormente (idempotência preservada).',
-        backupStatus: 'SKIPPED',
+        message: finalBackupStatus === 'OK'
+          ? 'Movimentação já processada anteriormente; backup pendente sincronizado com sucesso.'
+          : 'Movimentação já processada anteriormente (idempotência preservada).',
+        backupStatus: finalBackupStatus,
+        backupMessage,
       };
+    }
+
+    // Se simular timeout / perda de transporte no envio:
+    if (this.simulateTimeout) {
+      const maxExisting = this.movements.reduce((max, m) => Math.max(max, m.ordem_registro ?? 0), 0);
+      const ordemRegistro = Math.max(this.lastOrdemRegistro, maxExisting) + 1;
+      this.lastOrdemRegistro = ordemRegistro;
+
+      const movementId = `MOV-${String(this.movements.length + 1).padStart(3, '0')}`;
+      const timeoutMov: Movement = {
+        movimentacao_id: movementId,
+        request_id: payload.request_id,
+        data_hora: new Date().toISOString(),
+        produto_id: payload.produto_id,
+        produto_nome: this.products.find((p) => p.produto_id === payload.produto_id)?.nome || '',
+        categoria_nome: '',
+        tamanho: '',
+        tipo: payload.tipo,
+        quantidade: payload.quantidade,
+        saldo_anterior: this.calculateCurrentStock(payload.produto_id),
+        saldo_resultante: this.calculateCurrentStock(payload.produto_id) + (payload.tipo === 'ENTRADA' ? payload.quantidade : -payload.quantidade),
+        ordem_registro: ordemRegistro,
+        responsavel: this.config.userEmail,
+        observacao: payload.observacao?.trim() || '',
+      };
+      this.movements.push(timeoutMov);
+
+      throw new Error('[GasAdapter] Tempo limite esgotado (30s) ao chamar "registerMovement". Verifique a conexão ou tente novamente.');
     }
 
     // 2. Validação de quantidade inteira positiva
@@ -601,6 +709,9 @@ export class MockBackend implements IBackend {
 
     const now = new Date().toISOString();
     const movementId = `MOV-${String(this.movements.length + 1).padStart(3, '0')}`;
+    const maxExisting = this.movements.reduce((max, m) => Math.max(max, m.ordem_registro ?? 0), 0);
+    const ordemRegistro = Math.max(this.lastOrdemRegistro, maxExisting) + 1;
+    this.lastOrdemRegistro = ordemRegistro;
 
     const newMovement: Movement = {
       movimentacao_id: movementId,
@@ -614,6 +725,7 @@ export class MockBackend implements IBackend {
       quantidade: payload.quantidade,
       saldo_anterior: currentStock,
       saldo_resultante: resultingStock,
+      ordem_registro: ordemRegistro,
       responsavel: this.config.userEmail,
       observacao: payload.observacao?.trim() || '',
     };
@@ -624,6 +736,9 @@ export class MockBackend implements IBackend {
 
     this.config.lastBackupAt = now;
     const backupStatus = this.simulateBackupFailures ? 'FAILED' : 'OK';
+    if (backupStatus === 'OK') {
+      this.lastBackupOrdemRegistro = ordemRegistro;
+    }
 
     return {
       success: true,
@@ -686,5 +801,38 @@ export class MockBackend implements IBackend {
   resetForTesting(): void {
     this.initializeDefaultData();
     this.simulateBackupFailures = false;
+  }
+
+  /**
+   * Injeta movimentações diretamente na memória interna — para testes que precisam
+   * simular uma gravação prévia (ex.: idempotência após timeout).
+   * Atualiza lastOrdemRegistro se a nova movimentação tiver valor maior.
+   */
+  injectMovementForTesting(movement: Movement): void {
+    this.movements.push(movement);
+    if (movement.ordem_registro > this.lastOrdemRegistro) {
+      this.lastOrdemRegistro = movement.ordem_registro;
+    }
+  }
+
+  setSimulateBackupFile(exists: boolean, trashed: boolean): void {
+    this.backupFileExists = exists;
+    this.backupFileTrashed = trashed;
+  }
+
+  setSimulateTimeout(enabled: boolean): void {
+    this.simulateTimeout = enabled;
+  }
+
+  getLastBackupOrdemRegistro(): number {
+    return this.lastBackupOrdemRegistro;
+  }
+
+  setLastBackupOrdemRegistro(ordem: number): void {
+    this.lastBackupOrdemRegistro = ordem;
+  }
+
+  getLastOrdemRegistro(): number {
+    return this.lastOrdemRegistro;
   }
 }

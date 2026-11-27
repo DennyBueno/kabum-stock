@@ -163,7 +163,10 @@ var ProductService = {
       if (estoqueInicial > 0) {
         var movId = Utils.generateId('MOV');
         var reqId = 'REQ-INIT-' + produtoId;
+        // CORREÇÃO 2: ordem_registro obtido sob o mesmo lock ativo
+        var ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
         SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
+          ordem_registro: ordemRegistro,
           movimentacao_id: movId,
           request_id: reqId,
           data_hora: now,
@@ -177,8 +180,16 @@ var ProductService = {
 
       SpreadsheetApp.flush();
 
+      if (estoqueInicial > 0) {
+        // Confirmação atômica da ordem persistida em ScriptProperties pós-flush
+        SpreadsheetRepository.commitOrdemRegistro(ordemRegistro);
+      }
+
       // 3. Atualizar backup em JSON
       var backupRes = BackupService.updateBackup();
+      if (backupRes.success && estoqueInicial > 0) {
+        PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
+      }
 
       var createdProduct = {
         produto_id: produtoId,

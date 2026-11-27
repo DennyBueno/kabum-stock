@@ -205,6 +205,7 @@ export const HistoryPage: React.FC = () => {
                     letterSpacing: '0.05em',
                   }}
                 >
+                  <th style={{ padding: '0.75rem 0.6rem', textAlign: 'center', whiteSpace: 'nowrap' }}>#Seq</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Data / Hora</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Tipo</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Produto</th>
@@ -235,6 +236,9 @@ export const HistoryPage: React.FC = () => {
                       }}
                     >
                       {/* Data / Hora */}
+                      <td style={{ padding: '0.75rem 0.6rem', textAlign: 'center', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                        {m.ordem_registro > 0 ? `#${m.ordem_registro}` : '—'}
+                      </td>
                       <td style={{ padding: '0.75rem 1rem', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
                         <div>{dateFormatted}</div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>

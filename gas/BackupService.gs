@@ -84,7 +84,9 @@ var BackupService = {
       backupFile.setContent(jsonString);
 
       var timestamp = Utils.nowIso();
-      PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_EM', timestamp);
+      var props = PropertiesService.getScriptProperties();
+      props.setProperty('ULTIMO_BACKUP_EM', timestamp);
+      props.setProperty('ULTIMO_BACKUP_STATUS', 'OK');
       SpreadsheetRepository.setConfigValue('ULTIMO_BACKUP_EM', timestamp);
 
       Utils.logInfo('Backup atualizado com sucesso no Google Drive: ' + backupFile.getId());
@@ -95,11 +97,52 @@ var BackupService = {
       };
     } catch (error) {
       Utils.logError('Falha ao atualizar backup.json no Google Drive:', error);
+      try {
+        PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_STATUS', 'FAILED');
+      } catch (propErr) {}
       return {
         success: false,
         backupStatus: 'FAILED',
         error: String(error)
       };
     }
+  },
+
+  /**
+   * Verifica fisicamente a existência, validade e sincronização do backup no Drive.
+   * Retorna { valid: boolean, reason?: string }
+   */
+  verifyPhysicalBackup: function(requiredOrdem) {
+    var props = PropertiesService.getScriptProperties();
+    var status = props.getProperty('ULTIMO_BACKUP_STATUS');
+    if (status !== 'OK') {
+      return { valid: false, reason: 'Status não é OK (' + status + ')' };
+    }
+
+    var backupFileId = props.getProperty('BACKUP_FILE_ID');
+    if (!backupFileId) {
+      return { valid: false, reason: 'BACKUP_FILE_ID não definido' };
+    }
+
+    try {
+      var file = DriveApp.getFileById(backupFileId);
+      if (!file) {
+        return { valid: false, reason: 'Arquivo de backup não encontrado no Drive' };
+      }
+      if (typeof file.isTrashed === 'function' && file.isTrashed()) {
+        return { valid: false, reason: 'Arquivo de backup está na lixeira do Drive' };
+      }
+    } catch (e) {
+      return { valid: false, reason: 'Erro ao acessar arquivo no Drive: ' + (e.message || String(e)) };
+    }
+
+    if (requiredOrdem !== undefined && requiredOrdem !== null && !isNaN(requiredOrdem)) {
+      var watermark = parseInt(props.getProperty('ULTIMO_BACKUP_ORDEM_REGISTRO') || '0', 10);
+      if (isNaN(watermark) || watermark < requiredOrdem) {
+        return { valid: false, reason: 'Watermark (' + watermark + ') inferior à ordem requerida (' + requiredOrdem + ')' };
+      }
+    }
+
+    return { valid: true };
   }
 };

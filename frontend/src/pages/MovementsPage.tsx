@@ -1,6 +1,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // frontend/src/pages/MovementsPage.tsx
 // Formulário de registro de movimentações de estoque (entradas, saídas e ajustes).
+// CORREÇÃO 1: Idempotência após timeout — preserva pendingMovement no AppContext
+//             para sobreviver à navegação interna e reutilizar o mesmo request_id.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import React, { useState, useEffect } from 'react';
@@ -12,9 +14,19 @@ import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 
 export const MovementsPage: React.FC = () => {
-  const { products, registerMovement, isActionLoading, navigateTo } = useApp();
+  const {
+    products,
+    registerMovement,
+    isActionLoading,
+    navigateTo,
+    pendingMovement,
+    clearPendingMovement,
+  } = useApp();
 
   const activeProducts = products.filter((p) => p.ativo);
+
+  // Se há operação pendente, pré-preencher o formulário com o payload original (bloqueado)
+  const isPending = pendingMovement !== null;
 
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [tipo, setTipo] = useState<MovementType>('ENTRADA');
@@ -24,10 +36,20 @@ export const MovementsPage: React.FC = () => {
 
   // Selecionar primeiro produto automaticamente se disponível
   useEffect(() => {
-    if (!selectedProductId && activeProducts.length > 0) {
+    if (!selectedProductId && activeProducts.length > 0 && !isPending) {
       setSelectedProductId(activeProducts[0].produto_id);
     }
-  }, [activeProducts, selectedProductId]);
+  }, [activeProducts, selectedProductId, isPending]);
+
+  // Sincronizar campos com o payload pendente quando ele existir
+  useEffect(() => {
+    if (pendingMovement) {
+      setSelectedProductId(pendingMovement.payload.produto_id);
+      setTipo(pendingMovement.payload.tipo);
+      setQuantidade(pendingMovement.payload.quantidade);
+      setObservacao(pendingMovement.payload.observacao ?? '');
+    }
+  }, [pendingMovement]);
 
   const selectedProduct = activeProducts.find((p) => p.produto_id === selectedProductId);
   const currentStock = selectedProduct ? selectedProduct.saldo_disponivel : 0;
@@ -36,6 +58,9 @@ export const MovementsPage: React.FC = () => {
   const isDeduction = tipo === 'SAIDA' || tipo === 'AJUSTE_NEGATIVO';
   const projectedStock = isDeduction ? currentStock - quantidade : currentStock + quantidade;
   const isExcessiveDeduction = isDeduction && quantidade > currentStock;
+
+  // Bloquear todo o formulário enquanto houver operação pendente OU enquanto uma ação está em andamento
+  const isFormLocked = isPending || isActionLoading;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,16 +83,17 @@ export const MovementsPage: React.FC = () => {
       return;
     }
 
-    // Geração determinística de request_id único para idempotência atômica
-    const requestId = `REQ-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-
-    const payload: RegisterMovementPayload = {
-      request_id: requestId,
-      produto_id: selectedProductId,
-      tipo,
-      quantidade,
-      observacao: observacao.trim() || undefined,
-    };
+    // CORREÇÃO 1: Se há operação pendente, reutilizar EXATAMENTE o payload original
+    // (incluindo o request_id original). Nunca gerar outro request_id.
+    const payload: RegisterMovementPayload = isPending
+      ? pendingMovement!.payload
+      : {
+          request_id: `REQ-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`,
+          produto_id: selectedProductId,
+          tipo,
+          quantidade,
+          observacao: observacao.trim() || undefined,
+        };
 
     const res = await registerMovement(payload);
     if (res.success) {
@@ -77,6 +103,19 @@ export const MovementsPage: React.FC = () => {
       navigateTo('history');
     } else {
       setErrorMsg(res.message || 'Falha ao registrar movimentação.');
+    }
+  };
+
+  const handleRetry = async () => {
+    if (!pendingMovement) return;
+    setErrorMsg('');
+    const res = await registerMovement(pendingMovement.payload);
+    if (res.success) {
+      setQuantidade(1);
+      setObservacao('');
+      navigateTo('history');
+    } else {
+      setErrorMsg(res.message || 'Falha ao reenviar movimentação.');
     }
   };
 
@@ -104,27 +143,146 @@ export const MovementsPage: React.FC = () => {
           variant="ghost"
           size="sm"
           onClick={() => navigateTo('dashboard')}
+          disabled={isActionLoading}
         >
           ← Painel Geral
         </Button>
       </div>
 
+      {/* BANNER DE OPERAÇÃO PENDENTE OU CONFLITO DE INTEGRIDADE */}
+      {isPending && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          style={{
+            backgroundColor: pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '#7f1d1d' : '#451a03',
+            border: `2px solid ${pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '#ef4444' : '#b45309'}`,
+            borderRadius: 'var(--radius-md)',
+            padding: '1rem 1.25rem',
+            marginBottom: '1.5rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+            <span style={{ fontSize: '1.25rem', flexShrink: 0 }}>
+              {pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '🚫' : '⚠️'}
+            </span>
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  fontWeight: 700,
+                  color: pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '#fca5a5' : '#fbbf24',
+                  marginBottom: '0.35rem',
+                }}
+              >
+                {pendingMovement.status === 'IDEMPOTENCY_CONFLICT'
+                  ? 'Bloqueio Crítico: Conflito de Idempotência'
+                  : 'Operação Pendente — Resultado Desconhecido'}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.82rem',
+                  color: pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '#fecaca' : '#fcd34d',
+                  marginBottom: '0.5rem',
+                }}
+              >
+                {pendingMovement.status === 'IDEMPOTENCY_CONFLICT'
+                  ? 'Este identificador de requisição já foi gravado no servidor com produto, tipo, quantidade ou observação diferentes. O formulário está bloqueado para proteger a integridade do livro contábil. Acesse o Histórico para verificar a movimentação original gravada.'
+                  : 'Uma movimentação foi enviada ao servidor, mas a resposta não chegou ao navegador (possível falha de rede ou timeout). O servidor pode já ter gravado os dados.'}
+              </div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.75rem',
+                  color: pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '#fca5a5' : '#fbbf24',
+                  backgroundColor: 'rgba(0,0,0,0.3)',
+                  padding: '0.4rem 0.6rem',
+                  borderRadius: 'var(--radius-sm)',
+                  marginBottom: '0.6rem',
+                  wordBreak: 'break-all',
+                }}
+              >
+                request_id: <strong>{pendingMovement.payload.request_id}</strong>
+              </div>
+              {pendingMovement.errorMessage && (
+                <div
+                  style={{
+                    fontSize: '0.78rem',
+                    color: pendingMovement.status === 'IDEMPOTENCY_CONFLICT' ? '#fed7aa' : '#fed7aa',
+                    marginBottom: '0.75rem',
+                  }}
+                >
+                  {pendingMovement.errorMessage}
+                </div>
+              )}
+              {pendingMovement.status !== 'IDEMPOTENCY_CONFLICT' && (
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={isActionLoading}
+                    onClick={handleRetry}
+                  >
+                    🔄 Reenviar Operação (mesmo request_id)
+                  </Button>
+                </div>
+              )}
+              {pendingMovement.status === 'IDEMPOTENCY_CONFLICT' && (
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigateTo('history')}
+                  >
+                    📜 Ver Histórico de Movimentações
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isActionLoading}
+                    onClick={() => clearPendingMovement()}
+                    style={{ color: '#fca5a5', borderColor: '#b91c1c' }}
+                  >
+                    🔓 Reconciliar e Liberar Formulário
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Formulário Principal */}
       <div
         style={{
           backgroundColor: 'var(--color-bg-surface)',
-          border: '1px solid var(--color-border)',
+          border: `1px solid ${isPending ? '#b45309' : 'var(--color-border)'}`,
           borderRadius: 'var(--radius-lg)',
           padding: '1.75rem',
+          opacity: isPending ? 0.75 : 1,
         }}
       >
+        {isPending && (
+          <div
+            style={{
+              fontSize: '0.8rem',
+              color: '#fbbf24',
+              marginBottom: '1rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+            }}
+          >
+            🔒 <strong>Formulário bloqueado</strong> — campos preservados da operação pendente.
+            Reenvie ou descarte antes de registrar uma nova movimentação.
+          </div>
+        )}
         <form onSubmit={handleSubmit} noValidate>
           {/* Seleção do Produto */}
           <Select
             label="Produto *"
             value={selectedProductId}
             onChange={(e) => setSelectedProductId(e.target.value)}
-            disabled={isActionLoading}
+            disabled={isFormLocked}
             options={activeProducts.map((p) => ({
               value: p.produto_id,
               label: `${p.nome}${p.tamanho ? ` (${p.tamanho})` : ''} — Saldo: ${p.saldo_disponivel} ${p.unidade}`,
@@ -202,8 +360,9 @@ export const MovementsPage: React.FC = () => {
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setTipo(opt.id)}
-                    disabled={isActionLoading}
+                    onClick={() => !isFormLocked && setTipo(opt.id)}
+                    disabled={isFormLocked}
+                    aria-pressed={isSelected}
                     style={{
                       padding: '0.75rem',
                       borderRadius: 'var(--radius-md)',
@@ -215,7 +374,7 @@ export const MovementsPage: React.FC = () => {
                         : 'var(--color-bg-elevated)',
                       color: isSelected ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
                       textAlign: 'left',
-                      cursor: isActionLoading ? 'not-allowed' : 'pointer',
+                      cursor: isFormLocked ? 'not-allowed' : 'pointer',
                       transition: 'all var(--transition-fast)',
                     }}
                   >
@@ -236,8 +395,8 @@ export const MovementsPage: React.FC = () => {
             min="1"
             step="1"
             value={quantidade}
-            onChange={(e) => setQuantidade(parseInt(e.target.value, 10) || 0)}
-            disabled={isActionLoading}
+            onChange={(e) => !isPending && setQuantidade(parseInt(e.target.value, 10) || 0)}
+            disabled={isFormLocked}
             error={isExcessiveDeduction ? 'A quantidade não pode ser superior ao saldo disponível.' : undefined}
             helperText="Informe um número inteiro estritamente positivo."
           />
@@ -293,8 +452,8 @@ export const MovementsPage: React.FC = () => {
             label="Observação (Opcional)"
             placeholder="Ex: Nota fiscal 1234, avaria identificada na contagem, evento de sábado..."
             value={observacao}
-            onChange={(e) => setObservacao(e.target.value)}
-            disabled={isActionLoading}
+            onChange={(e) => !isPending && setObservacao(e.target.value)}
+            disabled={isFormLocked}
             helperText="Justificativa contábil ou detalhamento da movimentação."
           />
 
@@ -315,35 +474,37 @@ export const MovementsPage: React.FC = () => {
             </div>
           )}
 
-          {/* Botões de Submissão */}
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: '0.75rem',
-              marginTop: '1.5rem',
-              paddingTop: '1rem',
-              borderTop: '1px solid var(--color-border)',
-            }}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => navigateTo('dashboard')}
-              disabled={isActionLoading}
+          {/* Botões de Submissão — ocultar quando operação pendente (os botões ficam no banner) */}
+          {!isPending && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.75rem',
+                marginTop: '1.5rem',
+                paddingTop: '1rem',
+                borderTop: '1px solid var(--color-border)',
+              }}
             >
-              Cancelar
-            </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => navigateTo('dashboard')}
+                disabled={isActionLoading}
+              >
+                Cancelar
+              </Button>
 
-            <Button
-              type="submit"
-              variant="primary"
-              isLoading={isActionLoading}
-              disabled={isExcessiveDeduction || quantidade <= 0}
-            >
-              Confirmar Movimentação
-            </Button>
-          </div>
+              <Button
+                type="submit"
+                variant="primary"
+                isLoading={isActionLoading}
+                disabled={isExcessiveDeduction || quantidade <= 0}
+              >
+                Confirmar Movimentação
+              </Button>
+            </div>
+          )}
         </form>
       </div>
     </div>

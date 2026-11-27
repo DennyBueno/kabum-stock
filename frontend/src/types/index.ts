@@ -92,9 +92,38 @@ export interface Movement {
   quantidade: number;
   saldo_anterior: number;
   saldo_resultante: number;
+  /**
+   * Número sequencial monotônico crescente atribuído sob LockService na gravação.
+   * Utilizado como critério determinístico de ordenação cronológica real.
+   * Substitui o desempate por movimentacao_id (UUID aleatório).
+   */
+  ordem_registro: number;
   /** E-mail da conta Google conectada, quando disponível */
   responsavel?: string;
   observacao?: string;
+}
+
+// ─── Operação Pendente (Idempotência após Timeout) ────────────────────────────
+
+export type PendingMovementStatus = 'DISPATCHING' | 'TIMEOUT_UNKNOWN' | 'IDEMPOTENCY_CONFLICT';
+
+/**
+ * Representa uma movimentação cujo resultado é desconhecido (timeout/falha de rede)
+ * ou que se encontra em trânsito com persistência prévia no sessionStorage.
+ * Enquanto existir, o frontend deve bloquear edição do formulário e reutilizar
+ * o mesmo request_id + payload em qualquer nova tentativa.
+ */
+export interface PendingMovement {
+  /** Payload exato enviado — imutável enquanto a operação estiver pendente. */
+  payload: RegisterMovementPayload;
+  /** Timestamp ISO da criação e persistência pré-voo no sessionStorage. */
+  createdAt: string;
+  /** Timestamp ISO da primeira tentativa malsucedida ou timeout. */
+  failedAt?: string;
+  /** Status da pendência de envio. */
+  status: PendingMovementStatus;
+  /** Mensagem de erro para exibição no banner de alerta. */
+  errorMessage: string;
 }
 
 // ─── Resultados de Operações e Backup ─────────────────────────────────────────
@@ -110,6 +139,8 @@ export interface OperationResult<T = void> {
   success: boolean;
   data?: T;
   message?: string;
+  /** Código de erro estruturado para diferenciação de conflitos (ex: IDEMPOTENCY_CONFLICT) */
+  code?: 'IDEMPOTENCY_CONFLICT' | 'VALIDATION_ERROR' | string;
   backupStatus?: BackupStatus;
   backupMessage?: string;
 }

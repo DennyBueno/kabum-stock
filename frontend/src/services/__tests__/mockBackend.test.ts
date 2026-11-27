@@ -1,10 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // frontend/src/services/__tests__/mockBackend.test.ts
-// Suíte de testes automatizados para a Etapa 2 (MockBackend).
+// Suíte de testes automatizados para MockBackend (Etapas 2, 8 e Correções 1 e 2).
 // Executável nativamente via Node.js: node --experimental-strip-types ...
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { MockBackend } from '../mockBackend.ts';
+import type { Movement } from '../../types/index.ts';
 
 declare const process: { exit: (code?: number) => never };
 
@@ -152,6 +153,7 @@ async function runTests() {
     produto_id: newProdId,
     tipo: 'SAIDA',
     quantidade: 8,
+    observacao: 'Venda de balcão lote teste', // Mesmo payload exato do Teste 8
   });
   assert(duplicateRequestIdResult.success === true, 'Segunda requisição com mesmo request_id deve retornar sucesso');
   assert(duplicateRequestIdResult.backupStatus === 'SKIPPED', 'Operação duplicada deve ter backupStatus: SKIPPED');
@@ -267,7 +269,7 @@ async function runTests() {
   }
   assert(chainValid === true, 'Encadeamento cronológico de saldos deve ser estritamente contínuo');
 
-  // 5. Desempate determinístico com mesmo timestamp via movimentacao_id
+  // 5. Desempate determinístico com mesmo timestamp via ordem_registro
   const sameTime = '2026-11-23T12:00:00.000Z';
   // Cria produto isolado para teste de desempate
   const tieProd = (await backend.createProduct({
@@ -297,6 +299,284 @@ async function runTests() {
   assert(tieMovements.length === 2, 'Deve conter exatamente 2 movimentações para o teste de desempate');
   assert(tieMovements[0].saldo_resultante === 6, 'Saldo resultante final deve ser 6');
   assert(tieMovements[1].saldo_resultante === 10, 'Saldo da primeira movimentação (após desempate) deve ser 10');
+
+  // Suprimir aviso de variável não utilizada no ambiente de teste
+  void sameTime;
+
+  // ─── Bloco 10: Idempotência após Timeout e Contingência de Backup (CORREÇÃO 1) ─
+  console.log('\n📌 Bloco 10: Idempotência após Timeout e Contingência de Backup — Correção 1');
+
+  const timeoutBackend = new MockBackend(0);
+  const timeoutRequestId = 'REQ-TIMEOUT-SIMULADO-001';
+
+  // 1. Simulação real de falha de transporte: o backend grava, mas a conexão cai (timeout)
+  timeoutBackend.setSimulateTimeout(true);
+
+  let dispatchThrewError = false;
+  try {
+    await timeoutBackend.registerMovement({
+      request_id: timeoutRequestId,
+      produto_id: 'PRD-003',
+      tipo: 'ENTRADA',
+      quantidade: 5,
+      observacao: 'Tentativa 1 com timeout',
+    });
+  } catch (err) {
+    dispatchThrewError = true;
+    assert(
+      err instanceof Error && err.message.includes('[GasAdapter]'),
+      '[Timeout] Deve lançar exceção de tempo limite do GasAdapter'
+    );
+  }
+  assert(dispatchThrewError === true, '[Timeout] Primeira tentativa deve lançar erro de transporte');
+
+  // Verificar que o backend gravou a movimentação mesmo com a perda da resposta
+  const movsAfterTimeout = await timeoutBackend.getMovements({ produto_id: 'PRD-003' });
+  const timeoutMovInDb = movsAfterTimeout.find((m) => m.request_id === timeoutRequestId);
+  assert(timeoutMovInDb !== undefined, '[Timeout] Backend deve ter persistido a movimentação');
+
+  // 2. Segunda tentativa: mesmo request_id + MESMO payload exato
+  // Como a tentativa 1 sofreu timeout antes de sincronizar o backup, o reenvio detecta
+  // que o backup está atrasado, reprocessa o snapshot no Drive e retorna status OK
+  timeoutBackend.setSimulateTimeout(false);
+  const retryResultTimeout = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 5,
+    observacao: 'Tentativa 1 com timeout',
+  });
+  assert(retryResultTimeout.success === true, '[Timeout] Segunda tentativa com mesmo payload deve retornar sucesso');
+  assert(
+    retryResultTimeout.backupStatus === 'OK',
+    '[Timeout] Segunda tentativa deve sincronizar o backup pendente (status OK)'
+  );
+  assert(
+    retryResultTimeout.data?.request_id === timeoutRequestId,
+    '[Timeout] Deve retornar a movimentação original sem criar uma nova'
+  );
+
+  // Terceira tentativa: agora com o backup já sincronizado e confirmado, deve retornar SKIPPED
+  const thirdTryResult = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 5,
+    observacao: 'Tentativa 1 com timeout',
+  });
+  assert(thirdTryResult.success === true, '[Idempotência] Terceira tentativa deve ter sucesso');
+  assert(thirdTryResult.backupStatus === 'SKIPPED', '[Idempotência] Terceira tentativa com backup já saudável deve ter backupStatus SKIPPED');
+
+  // Verificar que há exatamente UMA movimentação com esse request_id
+  const matchingMovements = (await timeoutBackend.getMovements({ produto_id: 'PRD-003' }))
+    .filter((m) => m.request_id === timeoutRequestId);
+  assert(matchingMovements.length === 1, '[Timeout] Deve existir exatamente UMA movimentação com o request_id original');
+
+  // 3. Conflito de integridade com payload divergente (tipo)
+  const divergentTipoResult = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'SAIDA', // tipo divergente
+    quantidade: 5,
+    observacao: 'Tentativa 1 com timeout',
+  });
+  assert(divergentTipoResult.success === false, '[Integridade] Reenvio com tipo diferente deve ser rejeitado');
+  assert(divergentTipoResult.code === 'IDEMPOTENCY_CONFLICT', '[Integridade] Código de erro deve ser IDEMPOTENCY_CONFLICT');
+  assert(divergentTipoResult.message?.includes('Violação de integridade') === true, '[Integridade] Mensagem deve alertar violação');
+
+  // 4. Conflito de integridade com payload divergente (quantidade)
+  const divergentQtdResult = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 99, // quantidade divergente
+    observacao: 'Tentativa 1 com timeout',
+  });
+  assert(divergentQtdResult.success === false, '[Integridade] Reenvio com quantidade diferente deve ser rejeitado');
+  assert(divergentQtdResult.code === 'IDEMPOTENCY_CONFLICT', '[Integridade] Código deve ser IDEMPOTENCY_CONFLICT');
+
+  // 5. Conflito de integridade com payload divergente (observação)
+  const divergentObsResult = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 5,
+    observacao: 'Observação totalmente diferente', // observação divergente
+  });
+  assert(divergentObsResult.success === false, '[Integridade] Reenvio com observação diferente deve ser rejeitado');
+  assert(divergentObsResult.code === 'IDEMPOTENCY_CONFLICT', '[Integridade] Código deve ser IDEMPOTENCY_CONFLICT');
+
+  // 6. Contingência de backup: reenvio idempotente quando o arquivo de backup está na lixeira
+  timeoutBackend.setSimulateBackupFile(true, true); // arquivo na lixeira
+  const retryWithTrashedBackup = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 5,
+    observacao: 'Tentativa 1 com timeout',
+  });
+  assert(retryWithTrashedBackup.success === true, '[Backup Físico] Reenvio deve ter sucesso');
+  assert(
+    retryWithTrashedBackup.backupStatus === 'OK',
+    '[Backup Físico] Deve ressincronizar o backup (status OK, não SKIPPED) ao detectar arquivo na lixeira'
+  );
+
+  // 7. Contingência de backup: reenvio quando o backup falha
+  timeoutBackend.setSimulateBackupFailure(true);
+  timeoutBackend.setLastBackupOrdemRegistro(0); // watermark atrasado
+  const retryWithFailedBackup = await timeoutBackend.registerMovement({
+    request_id: timeoutRequestId,
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 5,
+    observacao: 'Tentativa 1 com timeout',
+  });
+  assert(retryWithFailedBackup.success === true, '[Backup Falho] Movimentação deve ser confirmada');
+  assert(
+    retryWithFailedBackup.backupStatus === 'FAILED',
+    '[Backup Falho] Deve sinalizar status FAILED com transparência sem ocultar erro'
+  );
+  timeoutBackend.setSimulateBackupFailure(false);
+
+  // 8. Nova operação com request_id novo recebe novo processamento
+  const newOpResult = await timeoutBackend.registerMovement({
+    request_id: 'REQ-NOVA-OPERACAO-001',
+    produto_id: 'PRD-003',
+    tipo: 'ENTRADA',
+    quantidade: 2,
+  });
+  assert(newOpResult.success === true, '[Novo Request] Nova operação deve ter sucesso');
+  assert(newOpResult.backupStatus !== 'SKIPPED', '[Novo Request] Nova operação NÃO deve ter backupStatus SKIPPED');
+
+  // ─── Bloco 11: Sequência Cronológica por ordem_registro (CORREÇÃO 2) ─────────
+  console.log('\n📌 Bloco 11: Sequência Cronológica por ordem_registro — Correção 2');
+
+  const orderBackend = new MockBackend(0);
+
+  // 1. Criar produto isolado com estoque_inicial = 0 para teste exato
+  const orderProd = (await orderBackend.createProduct({
+    nome: 'Produto Teste Inversão Lexical Exata',
+    categoria_id: 'CAT-004',
+    tamanho: '',
+    unidade: 'unidade',
+    estoque_inicial: 0,
+    estoque_minimo: 1,
+  })).data!;
+
+  // 2. Simular o cenário exato:
+  //    - ENTRADA de 10 unidades gravada PRIMEIRO: ID MOV-Z999 (ordem_registro menor: 1)
+  //    - SAÍDA de 10 unidades gravada DEPOIS: ID MOV-A001 (ordem_registro maior: 2)
+  //    - Timestamp rigorosamente IDÊNTICO.
+  const sameTimestampOrder = '2026-01-15T10:00:00.000Z';
+
+  const movZ_Entrada: Movement = {
+    movimentacao_id: 'MOV-Z999', // Lexicalmente MAIOR, mas ordem_registro MENOR (gravada primeiro)
+    request_id: 'REQ-ORDER-Z999',
+    data_hora: sameTimestampOrder,
+    produto_id: orderProd.produto_id,
+    produto_nome: orderProd.nome,
+    categoria_nome: orderProd.categoria_nome,
+    tamanho: '',
+    tipo: 'ENTRADA',
+    quantidade: 10,
+    saldo_anterior: 0,
+    saldo_resultante: 10,
+    ordem_registro: 1, // Gravada PRIMEIRO
+    responsavel: 'auditor@kabumrockbar.com',
+    observacao: 'Entrada de 10 gravada primeiro',
+  };
+
+  const movA_Saida: Movement = {
+    movimentacao_id: 'MOV-A001', // Lexicalmente MENOR, mas ordem_registro MAIOR (gravada depois)
+    request_id: 'REQ-ORDER-A001',
+    data_hora: sameTimestampOrder,
+    produto_id: orderProd.produto_id,
+    produto_nome: orderProd.nome,
+    categoria_nome: orderProd.categoria_nome,
+    tamanho: '',
+    tipo: 'SAIDA',
+    quantidade: 10,
+    saldo_anterior: 10,
+    saldo_resultante: 0,
+    ordem_registro: 2, // Gravada DEPOIS
+    responsavel: 'auditor@kabumrockbar.com',
+    observacao: 'Saída de 10 gravada depois',
+  };
+
+  // Injetar na base simulada
+  orderBackend.injectMovementForTesting(movZ_Entrada);
+  orderBackend.injectMovementForTesting(movA_Saida);
+
+  // getMovements calcula saldos em ordem ascendente de ordem_registro
+  // e apresenta o histórico em ordem DECRESCENTE (mais recente primeiro)
+  const orderedMovements = await orderBackend.getMovements({ produto_id: orderProd.produto_id });
+
+  assert(orderedMovements.length === 2, '[Ordem] Devem existir exatamente 2 movimentações');
+
+  // No histórico decrescente (apresentação visual):
+  // 1º elemento deve ser MOV-A001 (mais recente, gravada por último, ordem = 2)
+  // 2º elemento deve ser MOV-Z999 (mais antiga, gravada primeiro, ordem = 1)
+  assert(
+    orderedMovements[0].movimentacao_id === 'MOV-A001',
+    '[Ordem] MOV-A001 (Saída gravada depois) deve aparecer PRIMEIRO no histórico decrescente'
+  );
+  assert(
+    orderedMovements[1].movimentacao_id === 'MOV-Z999',
+    '[Ordem] MOV-Z999 (Entrada gravada primeiro) deve aparecer SEGUNDO no histórico decrescente'
+  );
+
+  // Prova matemática cabal: saldos anterior e resultante de cada operação
+  const entradaCalculada = orderedMovements[1];
+  const saidaCalculada = orderedMovements[0];
+
+  assert(entradaCalculada.saldo_anterior === 0, '[Ordem] Saldo anterior da entrada deve ser exatamente 0');
+  assert(entradaCalculada.saldo_resultante === 10, '[Ordem] Saldo posterior da entrada deve ser exatamente 10');
+  assert(saidaCalculada.saldo_anterior === 10, '[Ordem] Saldo anterior da saída deve ser exatamente 10');
+  assert(saidaCalculada.saldo_resultante === 0, '[Ordem] Saldo posterior da saída deve ser exatamente 0');
+
+  // O saldo intermediário NUNCA ficou negativo durante o encadeamento contínuo
+  const minIntermediaryBalance = orderedMovements.reduce((min, m) => Math.min(min, m.saldo_anterior, m.saldo_resultante), Infinity);
+  assert(minIntermediaryBalance >= 0, '[Ordem] Saldo intermediário nunca foi negativo');
+
+  // 3. Teste de recuperação da sequência após perda do contador ScriptProperties (auto-cura Math.max)
+  const maxOrderBeforeLoss = (orderBackend as unknown as { movements: Movement[] }).movements
+    .reduce((max, m) => Math.max(max, m.ordem_registro ?? 0), 0);
+
+  // Simulamos que a propriedade em cache foi apagada/zerada:
+  (orderBackend as unknown as { lastOrdemRegistro: number }).lastOrdemRegistro = 0;
+  assert(orderBackend.getLastOrdemRegistro() === 0, '[Auto-Cura] Contador em cache resetado para 0');
+
+  const recoveryMovement = await orderBackend.registerMovement({
+    request_id: 'REQ-AUTO-CURA-001',
+    produto_id: orderProd.produto_id,
+    tipo: 'ENTRADA',
+    quantidade: 5,
+  });
+  assert(recoveryMovement.success === true, '[Auto-Cura] Gravação após perda de propriedade deve ter sucesso');
+  // A auto-cura baseada no Sheets deve assumir Math.max(0, maxOrderBeforeLoss) + 1!
+  const expectedOrder = maxOrderBeforeLoss + 1;
+  assert(
+    recoveryMovement.data?.ordem_registro === expectedOrder,
+    `[Auto-Cura] Nova movimentação deve assumir ordem_registro = ${expectedOrder} (recebeu ${recoveryMovement.data?.ordem_registro})`
+  );
+
+  // 4. Teste de ENTRADA_INICIAL criada em createProduct com ordem_registro > 0
+  const productWithInitialStock = (await orderBackend.createProduct({
+    nome: 'Produto com Carga Inicial',
+    categoria_id: 'CAT-004',
+    tamanho: '',
+    unidade: 'unidade',
+    estoque_inicial: 15,
+    estoque_minimo: 2,
+  })).data!;
+
+  const initMovs = (await orderBackend.getMovements({ produto_id: productWithInitialStock.produto_id }))
+    .filter((m) => m.tipo === 'ENTRADA_INICIAL');
+  assert(initMovs.length === 1, '[Carga Inicial] Deve conter exatamente 1 movimentação de carga inicial');
+  assert(
+    initMovs[0].ordem_registro > 0,
+    '[Carga Inicial] ENTRADA_INICIAL deve ter ordem_registro numérico crescente e maior que zero'
+  );
 
   // ─── Resumo Final ───────────────────────────────────────────────────────────
   console.log('\n─────────────────────────────────────────────────────────────');

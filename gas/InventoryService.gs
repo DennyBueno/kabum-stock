@@ -32,24 +32,26 @@ var InventoryService = {
     var movementsByProduct = {};
     for (var i = 0; i < rawMovements.length; i++) {
       var rm = rawMovements[i];
-      var pid = String(rm.produto_id);
-      if (!movementsByProduct[pid]) {
-        movementsByProduct[pid] = [];
+      var prodId = String(rm.produto_id);
+      if (!movementsByProduct[prodId]) {
+        movementsByProduct[prodId] = [];
       }
-      movementsByProduct[pid].push(rm);
+      movementsByProduct[prodId].push(rm);
     }
 
     var list = [];
 
     // Calcular saldos cronológicos para cada produto
-    for (var prodId in movementsByProduct) {
-      if (Object.prototype.hasOwnProperty.call(movementsByProduct, prodId)) {
-        var pMovements = movementsByProduct[prodId];
+    for (var productId in movementsByProduct) {
+      if (Object.prototype.hasOwnProperty.call(movementsByProduct, productId)) {
+        var pMovements = movementsByProduct[productId];
 
-        // Ordenação determinística ascendente (data_hora asc, desempate por movimentacao_id asc)
+        // Ordenação determinística ascendente por ordem_registro (critério primário confiável).
+        // Desempate por movimentacao_id apenas para compatibilidade com linhas legadas sem ordem_registro.
         pMovements.sort(function(a, b) {
-          var tDiff = new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime();
-          if (tDiff !== 0) return tDiff;
+          var ordemA = Number(a.ordem_registro) || 0;
+          var ordemB = Number(b.ordem_registro) || 0;
+          if (ordemA !== ordemB) return ordemA - ordemB;
           return String(a.movimentacao_id).localeCompare(String(b.movimentacao_id));
         });
 
@@ -77,13 +79,14 @@ var InventoryService = {
           var saldoResultante = saldoAnterior + delta;
           runningBalance = saldoResultante;
 
-          var prodInfo = prodMap[prodId] || { nome: 'Produto Desconhecido', categoria_nome: '', tamanho: '' };
+          var prodInfo = prodMap[productId] || { nome: 'Produto Desconhecido', categoria_nome: '', tamanho: '' };
 
           list.push({
+            ordem_registro: Number(m.ordem_registro) || 0,
             movimentacao_id: String(m.movimentacao_id),
             request_id: String(m.request_id),
             data_hora: String(m.data_hora),
-            produto_id: prodId,
+            produto_id: productId,
             produto_nome: prodInfo.nome,
             categoria_nome: prodInfo.categoria_nome,
             tamanho: prodInfo.tamanho,
@@ -116,10 +119,12 @@ var InventoryService = {
       }
     }
 
-    // Ordenação determinística decrescente de data/hora (desempate por movimentacao_id desc)
+    // Ordenação de apresentação: ordem_registro decrescente (mais recente primeiro).
+    // Desempate por movimentacao_id desc para compatibilidade com linhas legadas.
     list.sort(function(a, b) {
-      var timeDiff = new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime();
-      if (timeDiff !== 0) return timeDiff;
+      var ordemA = Number(a.ordem_registro) || 0;
+      var ordemB = Number(b.ordem_registro) || 0;
+      if (ordemA !== ordemB) return ordemB - ordemA;
       return String(b.movimentacao_id).localeCompare(String(a.movimentacao_id));
     });
 
@@ -128,6 +133,11 @@ var InventoryService = {
 
   /**
    * Registra uma movimentação transacional de estoque com LockService e idempotência atômica.
+   *
+   * Correções de integridade implementadas:
+   * 1. Idempotência robusta: request_id duplicado com payload divergente é rejeitado com erro explícito.
+   * 2. ordem_registro: obtido sob lock via SpreadsheetRepository.getNextOrdemRegistro() para garantir
+   *    sequência monotônica e confiável sem depender da ordem do UUID.
    */
   registerMovement: function(payload) {
     if (!payload) return Utils.responseError('Payload inválido.');
@@ -160,25 +170,68 @@ var InventoryService = {
 
       // 1. Idempotência sob lock: verificar se o request_id já existe
       var existingMovements = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_MOVIMENTACOES);
+      var obs = String(payload.observacao || '').trim();
+
       for (var mIdx = 0; mIdx < existingMovements.length; mIdx++) {
         if (String(existingMovements[mIdx].request_id) === requestId) {
-          Utils.logInfo('Idempotência detectada para request_id: ' + requestId);
           var prev = existingMovements[mIdx];
+          var prevProdId = String(prev.produto_id).trim();
+          var prevTipo   = String(prev.tipo).trim().toUpperCase();
+          var prevQtd    = Number(prev.quantidade) || 0;
+          var prevObs    = String(prev.observacao || '').trim();
+          var prevOrdem  = Number(prev.ordem_registro) || 0;
+
+          // CORREÇÃO 1: Validação de integridade estrita (produto, tipo, quantidade e observação)
+          if (prevProdId !== produtoId || prevTipo !== tipo || prevQtd !== quantidade || prevObs !== obs) {
+            Utils.logError('Conflito crítico de idempotência detectado para request_id: ' + requestId);
+            return {
+              success: false,
+              code: 'IDEMPOTENCY_CONFLICT',
+              data: null,
+              message: 'Violação de integridade: o request_id "' + requestId + '" já foi utilizado com parâmetros divergentes. Não é permitido reutilizar um request_id com produto, tipo, quantidade ou observação diferentes.',
+              backupStatus: 'FAILED',
+              backupMessage: ''
+            };
+          }
+
+          Utils.logInfo('Idempotência detectada para request_id: ' + requestId);
+
+          // Verificação física da integridade do backup no Google Drive
+          var bkpVerify = BackupService.verifyPhysicalBackup(prevOrdem);
+          var finalBackupStatus = 'SKIPPED';
+          var backupMsg = '';
+
+          if (!bkpVerify.valid) {
+            Utils.logInfo('Reenvio idempotente detectou backup Drive desatualizado/ausente (' + bkpVerify.reason + '). Sincronizando...');
+            var syncBackup = BackupService.updateBackup();
+            if (syncBackup.success) {
+              finalBackupStatus = 'OK';
+              PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(prevOrdem));
+            } else {
+              finalBackupStatus = 'FAILED';
+              backupMsg = 'Backup no Drive falhou: ' + (syncBackup.error || '');
+            }
+          }
+
           return Utils.responseSuccess(
             {
+              ordem_registro: prevOrdem,
               movimentacao_id: String(prev.movimentacao_id),
               request_id: requestId,
               data_hora: String(prev.data_hora),
-              produto_id: String(prev.produto_id),
-              tipo: String(prev.tipo),
-              quantidade: Number(prev.quantidade) || 0,
+              produto_id: prevProdId,
+              tipo: prevTipo,
+              quantidade: prevQtd,
               saldo_anterior: 0,
               saldo_resultante: 0,
               responsavel: String(prev.responsavel || ''),
-              observacao: String(prev.observacao || '')
+              observacao: prevObs
             },
-            'Movimentação já registrada anteriormente (idempotência preservada).',
-            'SKIPPED'
+            finalBackupStatus === 'OK'
+              ? 'Movimentação já registrada anteriormente; backup pendente sincronizado com sucesso.'
+              : 'Movimentação já registrada anteriormente (idempotência preservada).',
+            finalBackupStatus,
+            backupMsg
           );
         }
       }
@@ -249,8 +302,12 @@ var InventoryService = {
       var userEmail = Utils.getUserEmail();
       var obs = String(payload.observacao || '').trim();
 
-      // 5. Gravar a movimentação na planilha
+      // CORREÇÃO 2: Obter ordem_registro monotônico sob o mesmo lock
+      var ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
+
+      // 5. Gravar a movimentação na planilha (incluindo ordem_registro)
       SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
+        ordem_registro: ordemRegistro,
         movimentacao_id: movId,
         request_id: requestId,
         data_hora: now,
@@ -268,10 +325,17 @@ var InventoryService = {
 
       SpreadsheetApp.flush();
 
+      // Confirmação atômica da ordem persistida em ScriptProperties pós-flush
+      SpreadsheetRepository.commitOrdemRegistro(ordemRegistro);
+
       // 6. Atualizar cópia de segurança backup.json
       var backupRes = BackupService.updateBackup();
+      if (backupRes.success) {
+        PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
+      }
 
       var newMovement = {
+        ordem_registro: ordemRegistro,
         movimentacao_id: movId,
         request_id: requestId,
         data_hora: now,
@@ -287,7 +351,7 @@ var InventoryService = {
         observacao: obs
       };
 
-      Utils.logInfo('Movimentação registrada com sucesso: ' + movId + ' (' + tipo + ' ' + quantidade + ')');
+      Utils.logInfo('Movimentação registrada com sucesso: ' + movId + ' (ordem=' + ordemRegistro + ', ' + tipo + ' ' + quantidade + ')');
 
       return Utils.responseSuccess(
         newMovement,

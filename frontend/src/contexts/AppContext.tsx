@@ -12,6 +12,7 @@ import type {
   DashboardStats,
   Movement,
   OperationResult,
+  PendingMovement,
   Product,
   RegisterMovementPayload,
   CreateProductPayload,
@@ -44,9 +45,34 @@ interface AppContextValue {
   updateProduct: (id: string, payload: UpdateProductPayload) => Promise<OperationResult<Product>>;
   deactivateProduct: (id: string) => Promise<OperationResult>;
   registerMovement: (payload: RegisterMovementPayload) => Promise<OperationResult<Movement>>;
+  /**
+   * Movimentação com resultado desconhecido (timeout/falha de rede).
+   * Enquanto existir, o formulário de movimentação deve bloquear alterações
+   * e reutilizar o mesmo payload + request_id na próxima tentativa.
+   */
+  pendingMovement: PendingMovement | null;
+  /** Descarta a operação pendente, permitindo uma nova movimentação. */
+  clearPendingMovement: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+const PENDING_STORAGE_KEY = 'kabum_stock_pending_movement_v1';
+
+/**
+ * Recupera o envelope de operação pendente persistido previamente no sessionStorage.
+ * Limitação documentada: recupera após recarregamento (F5) na mesma sessão/aba,
+ * mas não recupera se a aba for fechada ou os dados de navegação forem limpos.
+ */
+function readStoredPendingMovement(): PendingMovement | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PendingMovement;
+  } catch {
+    return null;
+  }
+}
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentPage, setCurrentPage] = useState<AppPage>('loading');
@@ -60,6 +86,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [initMessage, setInitMessage] = useState<string>('Conectando ao banco de dados...');
   const [backupWarning, setBackupWarning] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
+  /**
+   * CORREÇÃO 1: Operação pendente com resultado desconhecido ou em trânsito.
+   * Persistida no sessionStorage antes do voo para sobreviver à navegação interna e a F5.
+   */
+  const [pendingMovement, setPendingMovement] = useState<PendingMovement | null>(readStoredPendingMovement);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ text, type });
@@ -207,10 +238,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleRegisterMovement = useCallback(
     async (payload: RegisterMovementPayload): Promise<OperationResult<Movement>> => {
+      // 1. Portão de segurança pré-voo: persistência do envelope no sessionStorage
+      // antes de disparar qualquer chamada de rede ao backend
+      let envelope: PendingMovement;
+
+      if (pendingMovement && pendingMovement.payload.request_id === payload.request_id) {
+        // Reenvio legítimo da operação pendente
+        envelope = pendingMovement;
+      } else {
+        // Nova operação: cria e valida persistência prévia obrigatória
+        envelope = {
+          payload,
+          createdAt: new Date().toISOString(),
+          status: 'DISPATCHING',
+          errorMessage: '',
+        };
+
+        try {
+          sessionStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(envelope));
+          const verify = sessionStorage.getItem(PENDING_STORAGE_KEY);
+          if (!verify) {
+            throw new Error('Falha de verificação na gravação do armazenamento.');
+          }
+        } catch (storageErr) {
+          showToast(
+            '⚠️ Armazenamento de sessão indisponível no navegador. Para proteger a integridade do estoque contra duplicações acidentais em falhas de rede, a movimentação não foi enviada. Habilite o armazenamento local.',
+            'error'
+          );
+          return {
+            success: false,
+            code: 'STORAGE_UNAVAILABLE',
+            message: 'Armazenamento de sessão indisponível no navegador. Operação abortada para segurança.',
+          };
+        }
+
+        setPendingMovement(envelope);
+      }
+
       try {
         setIsActionLoading(true);
         const result = await backendService.registerMovement(payload);
+
         if (result.success) {
+          // Confirmação definitiva de sucesso: remove envelope do storage e libera o formulário
+          try {
+            sessionStorage.removeItem(PENDING_STORAGE_KEY);
+          } catch {}
+          setPendingMovement(null);
+
           showToast(
             result.backupStatus === 'SKIPPED'
               ? 'Movimentação já registrada anteriormente (idempotência preservada).'
@@ -222,15 +297,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           await refreshData();
         } else {
-          showToast(result.message || 'Falha ao registrar movimentação.', 'error');
+          // Diferenciação crítica:
+          // Se for CONFLITO DE IDEMPOTÊNCIA (request_id reutilizado com payload divergente):
+          // NÃO pode limpar o envelope nem liberar o formulário!
+          const isConflict =
+            result.code === 'IDEMPOTENCY_CONFLICT' ||
+            (result.message && result.message.includes('Violação de integridade'));
+
+          if (isConflict) {
+            const conflictEnv: PendingMovement = {
+              payload,
+              createdAt: envelope.createdAt,
+              status: 'IDEMPOTENCY_CONFLICT',
+              errorMessage: result.message || 'Conflito de integridade detectado para este request_id.',
+            };
+            try {
+              sessionStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(conflictEnv));
+            } catch {}
+            setPendingMovement(conflictEnv);
+            showToast(result.message || 'Conflito de integridade no request_id.', 'error');
+          } else {
+            // Rejeição definitiva de negócio (ex.: saldo insuficiente, produto inativo):
+            // O backend atesta categoricamente que a operação não foi nem será gravada.
+            // Limpa o envelope do storage e libera o formulário para correção dos dados.
+            try {
+              sessionStorage.removeItem(PENDING_STORAGE_KEY);
+            } catch {}
+            setPendingMovement(null);
+            showToast(result.message || 'Falha ao registrar movimentação.', 'error');
+          }
         }
         return result;
+      } catch (err) {
+        // Falha de transporte, timeout ou resposta ambígua:
+        // O backend PODE ter gravado a movimentação sem que a resposta chegasse ao cliente.
+        // O envelope é PRESERVADO no sessionStorage e no contexto como TIMEOUT_UNKNOWN.
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        const timeoutEnv: PendingMovement = {
+          payload,
+          createdAt: envelope.createdAt,
+          failedAt: new Date().toISOString(),
+          status: 'TIMEOUT_UNKNOWN',
+          errorMessage,
+        };
+
+        try {
+          sessionStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(timeoutEnv));
+        } catch {}
+        setPendingMovement(timeoutEnv);
+
+        showToast(
+          '⚠️ Falha de comunicação ou tempo limite. A operação pode ter sido gravada no servidor. Use "Reenviar" para confirmar com segurança.',
+          'error'
+        );
+
+        return { success: false, message: errorMessage };
       } finally {
         setIsActionLoading(false);
       }
     },
-    [refreshData, showToast]
+    [pendingMovement, refreshData, showToast]
   );
+
+  const clearPendingMovement = useCallback(() => {
+    try {
+      sessionStorage.removeItem(PENDING_STORAGE_KEY);
+    } catch {}
+    setPendingMovement(null);
+  }, []);
 
   const value: AppContextValue = {
     currentPage,
@@ -253,6 +387,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateProduct: handleUpdateProduct,
     deactivateProduct: handleDeactivateProduct,
     registerMovement: handleRegisterMovement,
+    pendingMovement,
+    clearPendingMovement,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
