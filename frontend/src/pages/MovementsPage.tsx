@@ -113,6 +113,9 @@ export const MovementsPage: React.FC = () => {
     if (res.success) {
       setQuantidade(1);
       setObservacao('');
+      // Operação resolvida: o banner de pendência precisa sair, senão continua
+      // aparecendo mesmo depois de a movimentação ter sido gravada com sucesso.
+      clearPendingMovement();
       navigateTo('history');
     } else {
       setErrorMsg(res.message || 'Falha ao reenviar movimentação.');

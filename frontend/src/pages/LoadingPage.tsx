@@ -48,7 +48,7 @@ export const LoadingPage: React.FC<LoadingPageProps> = ({
           {COMPANY_CONFIG.companyName}
         </h2>
         <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)' }}>
-          {COMPANY_CONFIG.appName} · Atividade Extensionista II (ADS)
+          {COMPANY_CONFIG.appName}
         </p>
       </div>
 
