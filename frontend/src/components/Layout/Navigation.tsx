@@ -19,15 +19,20 @@ export const Navigation: React.FC = () => {
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Painel Geral', icon: '📊' },
-    { id: 'products', label: 'Produtos', icon: '📦' },
-    { id: 'movements', label: 'Movimentações', icon: '🔄' },
-    { id: 'history', label: 'Histórico', icon: '📜' },
     {
-      id: 'settings',
-      label: 'Configurações',
-      icon: '⚙️',
+      id: 'products',
+      label: 'Produtos',
+      icon: '📦',
       badge: stats && stats.lowStockCount > 0 ? stats.lowStockCount : undefined,
     },
+    {
+      id: 'movements',
+      label: 'Movimentações',
+      icon: '🔄',
+      badge: stats && stats.lowStockCount > 0 ? stats.lowStockCount : undefined,
+    },
+    { id: 'history', label: 'Histórico', icon: '📜' },
+    { id: 'settings', label: 'Configurações', icon: '⚙️' },
   ];
 
   return (
@@ -70,8 +75,9 @@ export const Navigation: React.FC = () => {
               <span
                 title={`${item.badge} produto(s) com saldo no mínimo ou abaixo do estoque mínimo`}
                 style={{
-                  backgroundColor: 'var(--color-danger)',
-                  color: '#ffffff',
+                  backgroundColor: '#78350f',
+                  color: '#fde68a',
+                  border: '1px solid #b45309',
                   fontSize: '0.7rem',
                   fontWeight: 700,
                   padding: '0.1rem 0.4rem',

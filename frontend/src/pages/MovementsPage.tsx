@@ -21,9 +21,14 @@ export const MovementsPage: React.FC = () => {
     navigateTo,
     pendingMovement,
     clearPendingMovement,
+    stats,
   } = useApp();
 
   const activeProducts = products.filter((p) => p.ativo);
+
+  // Itens no mínimo ou abaixo: sinalizados também aqui para não passarem
+  // despercebidos na hora de registrar entradas.
+  const lowStockCount = stats?.lowStockCount ?? 0;
 
   // Se há operação pendente, pré-preencher o formulário com o payload original (bloqueado)
   const isPending = pendingMovement !== null;
@@ -136,7 +141,25 @@ export const MovementsPage: React.FC = () => {
         }}
       >
         <div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Movimentação de Estoque</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h1 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Movimentação de Estoque</h1>
+            {lowStockCount > 0 && (
+              <span
+                title={`${lowStockCount} produto(s) com saldo no mínimo ou abaixo do estoque mínimo`}
+                style={{
+                  backgroundColor: '#78350f',
+                  color: '#fde68a',
+                  border: '1px solid #b45309',
+                  borderRadius: '9999px',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  padding: '0.15rem 0.6rem',
+                }}
+              >
+                ⚠️ {lowStockCount} em nível crítico
+              </span>
+            )}
+          </div>
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem' }}>
             Registro auditável de entradas, saídas e ajustes no inventário
           </p>
