@@ -259,7 +259,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               onChange={(e) => setEstoqueInicial(parseInt(e.target.value, 10) || 0)}
               error={errors.estoqueInicial}
               disabled={isLoading}
-              helperText="Registra ENTRADA_INICIAL."
+              helperText="Estoque na criação. Reposições depois: aba Movimentações."
             />
           )}
 

@@ -140,6 +140,15 @@ export const ProductsPage: React.FC = () => {
           </Button>
 
           <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => navigateTo('movements')}
+            icon={<span>🔄</span>}
+          >
+            Entrada de Estoque
+          </Button>
+
+          <Button
             variant="primary"
             onClick={handleOpenCreateModal}
             icon={<span>➕</span>}

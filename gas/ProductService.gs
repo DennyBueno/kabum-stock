@@ -139,7 +139,8 @@ var ProductService = {
           String(ep.tamanho_variacao || '').trim() === finalTamanho
         ) {
           return Utils.responseError(
-            'Já existe um produto ativo com a mesma combinação de Nome, Categoria e Tamanho ("' + nome + '" / "' + finalTamanho + '").'
+            'Já existe um produto ativo com a mesma combinação de Nome, Categoria e Tamanho ("' + nome + '" / "' + finalTamanho + '"). ' +
+            'Para adicionar unidades a ele, registre uma ENTRADA na aba Movimentações.'
           );
         }
       }

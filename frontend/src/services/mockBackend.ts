@@ -364,7 +364,7 @@ export class MockBackend implements IBackend {
     if (isDuplicate) {
       return {
         success: false,
-        message: `Já existe um produto ativo com a mesma combinação de Nome, Categoria e Tamanho ("${payload.nome}" / "${finalTamanho}").`,
+        message: `Já existe um produto ativo com a mesma combinação de Nome, Categoria e Tamanho ("${payload.nome}" / "${finalTamanho}"). Para adicionar unidades a ele, registre uma ENTRADA na aba Movimentações.`,
       };
     }
 
