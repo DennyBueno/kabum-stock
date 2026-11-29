@@ -16,7 +16,7 @@ var SpreadsheetRepository = {
   PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual'],
   MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida', 'produto_nome'],
   CONFIGURACOES_HEADERS: ['chave', 'valor'],
-  VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status'],
+  VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status', 'total_movimentado'],
 
   /**
    * Obtém a instância da planilha principal utilizando o ID gravado em ScriptProperties.
@@ -456,19 +456,37 @@ var SpreadsheetRepository = {
           r.total_vendido,
           r.total_entradas,
           r.saldo_atual,
-          r.status
+          r.status,
+          r.total_vendido + r.total_entradas
         ]);
       }
       sheet.getRange(2, 1, valores.length, headers.length).setValues(valores);
 
+      // Faixas alternadas: leitura em formato de tabela, sem banding manual.
+      for (var z = 0; z < linhas.length; z++) {
+        var faixa = z % 2 === 0 ? '#ffffff' : '#f7f7fa';
+        sheet.getRange(z + 2, 1, 1, headers.length).setBackground(faixa).setFontColor('#111827');
+      }
+
       // Produtos excluídos do catálogo ficam em vermelho, sem sair do relatório.
+      // Aplicado DEPOIS da zebra para a marcação nunca ser sobrescrita.
       for (var v = 0; v < linhas.length; v++) {
         if (linhas[v].status !== 'ATIVO') {
           sheet
             .getRange(v + 2, 1, 1, headers.length)
-            .setBackground('#fee2e2')
-            .setFontColor('#991b1b');
+            .setBackground('#fecaca')
+            .setFontColor('#991b1b')
+            .setFontStyle('italic');
         }
+      }
+
+      // Filtro sobre a tabela (cabeçalho + linhas), como uma tabela do Sheets.
+      try {
+        var filtroExistente = sheet.getFilter();
+        if (filtroExistente) filtroExistente.remove();
+        sheet.getRange(1, 1, linhas.length + 1, headers.length).createFilter();
+      } catch (filtroErr) {
+        Utils.logInfo('Não foi possível aplicar filtro na aba Vendas.', filtroErr);
       }
     }
 
@@ -484,6 +502,7 @@ var SpreadsheetRepository = {
       sheet.getRange(totalRow, 4).setFormula('=SUM(D2:D' + ultima + ')');
       sheet.getRange(totalRow, 5).setFormula('=SUM(E2:E' + ultima + ')');
       sheet.getRange(totalRow, 6).setFormula('=SUM(F2:F' + ultima + ')');
+      sheet.getRange(totalRow, 8).setFormula('=SUM(H2:H' + ultima + ')');
     }
     sheet.getRange(totalRow, 1, 1, headers.length).setFontWeight('bold').setBackground('#ede9fe');
   },

@@ -150,23 +150,50 @@ var ProductService = {
       var now = Utils.nowIso();
       var produtoId = Utils.generateId('PRD');
 
-      // 1. Gravar na aba Produtos
-      SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_PRODUTOS, {
-        produto_id: produtoId,
-        nome: nome,
-        categoria_id: categoriaId,
-        tamanho_variacao: finalTamanho,
-        estoque_minimo: estoqueMinimo,
-        status: 'ATIVO',
-        criado_em: now,
-        atualizado_em: now,
-        saldo_atual: estoqueInicial
-      });
+      // Reaproveita um produto desativado com a mesma identidade em vez de
+      // criar uma cópia. Sem isso, excluir e recadastrar gerava dois registros
+      // para o mesmo item e dividia o histórico de vendas entre eles.
+      var inativoIgual = null;
+      for (var k = 0; k < existingProducts.length; k++) {
+        var cand = existingProducts[k];
+        if (
+          String(cand.status).toUpperCase() !== 'ATIVO' &&
+          String(cand.categoria_id) === categoriaId &&
+          String(cand.nome).trim().toLowerCase() === nome.toLowerCase() &&
+          String(cand.tamanho_variacao || '').trim() === finalTamanho
+        ) {
+          inativoIgual = cand;
+          break;
+        }
+      }
+
+      if (inativoIgual) {
+        produtoId = String(inativoIgual.produto_id);
+        SpreadsheetRepository.updateRowById(SpreadsheetRepository.SHEET_PRODUTOS, 'produto_id', produtoId, {
+          nome: nome,
+          status: 'ATIVO',
+          estoque_minimo: estoqueMinimo,
+          atualizado_em: now
+        });
+      } else {
+        // 1. Gravar na aba Produtos
+        SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_PRODUTOS, {
+          produto_id: produtoId,
+          nome: nome,
+          categoria_id: categoriaId,
+          tamanho_variacao: finalTamanho,
+          estoque_minimo: estoqueMinimo,
+          status: 'ATIVO',
+          criado_em: now,
+          atualizado_em: now,
+          saldo_atual: 0
+        });
+      }
 
       // 2. Se informado estoque_inicial > 0, registrar ENTRADA_INICIAL
       if (estoqueInicial > 0) {
         var movId = Utils.generateId('MOV');
-        var reqId = 'REQ-INIT-' + produtoId;
+        var reqId = 'REQ-INIT-' + produtoId + '-' + now;
         // CORREÇÃO 2: ordem_registro obtido sob o mesmo lock ativo
         ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
         SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
@@ -178,7 +205,9 @@ var ProductService = {
           tipo: 'ENTRADA_INICIAL',
           quantidade: estoqueInicial,
           responsavel: Utils.getUserEmail(),
-          observacao: 'Estoque inicial cadastrado na criação do produto',
+          observacao: inativoIgual
+            ? 'Estoque informado na reativação do produto'
+            : 'Estoque inicial cadastrado na criação do produto',
           entrada: estoqueInicial,
           saida: 0,
           produto_nome: nome + (finalTamanho ? ' (' + finalTamanho + ')' : '')
@@ -192,6 +221,14 @@ var ProductService = {
         SpreadsheetRepository.commitOrdemRegistro(ordemRegistro);
       }
 
+      // Saldo consolidado vem do livro-razão: cobre tanto a criação quanto a
+      // reativação de um produto que já tinha histórico.
+      var saldoConsolidado = this.calculateStockMap()[produtoId] || 0;
+      SpreadsheetRepository.updateRowById(SpreadsheetRepository.SHEET_PRODUTOS, 'produto_id', produtoId, {
+        saldo_atual: saldoConsolidado
+      });
+      SpreadsheetApp.flush();
+
       createdProduct = {
         produto_id: produtoId,
         nome: nome,
@@ -199,7 +236,7 @@ var ProductService = {
         categoria_nome: String(category.nome),
         tamanho: finalTamanho,
         unidade: 'unidade',
-        saldo_disponivel: estoqueInicial,
+        saldo_disponivel: saldoConsolidado,
         estoque_minimo: estoqueMinimo,
         ativo: true,
         criado_em: now,
