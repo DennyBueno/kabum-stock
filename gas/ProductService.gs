@@ -180,7 +180,8 @@ var ProductService = {
           responsavel: Utils.getUserEmail(),
           observacao: 'Estoque inicial cadastrado na criação do produto',
           entrada: estoqueInicial,
-          saida: 0
+          saida: 0,
+          produto_nome: nome + (finalTamanho ? ' (' + finalTamanho + ')' : '')
         });
       }
 

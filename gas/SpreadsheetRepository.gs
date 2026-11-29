@@ -13,7 +13,7 @@ var SpreadsheetRepository = {
   // Cabeçalhos contratuais definidos na arquitetura
   CATEGORIAS_HEADERS: ['categoria_id', 'nome', 'variacoes', 'status', 'criado_em'],
   PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual'],
-  MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida'],
+  MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida', 'produto_nome'],
   CONFIGURACOES_HEADERS: ['chave', 'valor'],
 
   /**
@@ -266,8 +266,31 @@ var SpreadsheetRepository = {
    */
   backfillDerivedColumns: function(ss) {
     var movSheet = ss.getSheetByName(this.SHEET_MOVIMENTACOES);
+    var prodSheet = ss.getSheetByName(this.SHEET_PRODUTOS);
     var saldoPorProduto = {};
+    var nomePorProduto = {};
 
+    // 1. Mapa produto_id -> "Nome (TAM)" para a coluna produto_nome
+    if (prodSheet && prodSheet.getLastRow() > 1) {
+      var refCols = prodSheet.getLastColumn();
+      var refHeaders = prodSheet.getRange(1, 1, 1, refCols).getValues()[0].map(String);
+      var rId = refHeaders.indexOf('produto_id');
+      var rNome = refHeaders.indexOf('nome');
+      var rTam = refHeaders.indexOf('tamanho_variacao');
+
+      if (rId !== -1 && rNome !== -1) {
+        var refDados = prodSheet.getRange(2, 1, prodSheet.getLastRow() - 1, refCols).getValues();
+        for (var q = 0; q < refDados.length; q++) {
+          var pidRef = String(refDados[q][rId] || '').trim();
+          if (!pidRef) continue;
+          var nomeRef = String(refDados[q][rNome] || '').trim();
+          var tamRef = rTam !== -1 ? String(refDados[q][rTam] || '').trim() : '';
+          nomePorProduto[pidRef] = tamRef ? nomeRef + ' (' + tamRef + ')' : nomeRef;
+        }
+      }
+    }
+
+    // 2. Movimentacoes: entrada, saida e produto_nome
     if (movSheet && movSheet.getLastRow() > 1) {
       var movLastCol = movSheet.getLastColumn();
       var movHeaders = movSheet.getRange(1, 1, 1, movLastCol).getValues()[0].map(String);
@@ -277,12 +300,14 @@ var SpreadsheetRepository = {
       var iQtd = movHeaders.indexOf('quantidade');
       var iEnt = movHeaders.indexOf('entrada');
       var iSai = movHeaders.indexOf('saida');
+      var iNome = movHeaders.indexOf('produto_nome');
 
       if (iTipo !== -1 && iQtd !== -1 && iEnt !== -1 && iSai !== -1) {
         var n = movSheet.getLastRow() - 1;
         var dados = movSheet.getRange(2, 1, n, movLastCol).getValues();
         var entVals = [];
         var saiVals = [];
+        var nomeVals = [];
 
         for (var r = 0; r < dados.length; r++) {
           var tipo = String(dados[r][iTipo] || '').trim().toUpperCase();
@@ -298,20 +323,23 @@ var SpreadsheetRepository = {
           entVals.push([entrada]);
           saiVals.push([saida]);
 
-          if (temId && iProd !== -1) {
-            var pid = String(dados[r][iProd] || '').trim();
-            if (pid) {
-              saldoPorProduto[pid] = (saldoPorProduto[pid] || 0) + entrada - saida;
-            }
+          var pid = iProd !== -1 ? String(dados[r][iProd] || '').trim() : '';
+          nomeVals.push([temId ? (nomePorProduto[pid] || pid) : '']);
+
+          if (temId && pid) {
+            saldoPorProduto[pid] = (saldoPorProduto[pid] || 0) + entrada - saida;
           }
         }
 
         movSheet.getRange(2, iEnt + 1, n, 1).setValues(entVals);
         movSheet.getRange(2, iSai + 1, n, 1).setValues(saiVals);
+        if (iNome !== -1) {
+          movSheet.getRange(2, iNome + 1, n, 1).setValues(nomeVals);
+        }
       }
     }
 
-    var prodSheet = ss.getSheetByName(this.SHEET_PRODUTOS);
+    // 3. Produtos: saldo_atual = entradas - saidas
     if (prodSheet && prodSheet.getLastRow() > 1) {
       var prodLastCol = prodSheet.getLastColumn();
       var prodHeaders = prodSheet.getRange(1, 1, 1, prodLastCol).getValues()[0].map(String);
@@ -322,8 +350,8 @@ var SpreadsheetRepository = {
         var pn = prodSheet.getLastRow() - 1;
         var prodDados = prodSheet.getRange(2, 1, pn, prodLastCol).getValues();
         var saldoVals = [];
-        for (var p = 0; p < prodDados.length; p++) {
-          var produtoId = String(prodDados[p][pId] || '').trim();
+        for (var p2 = 0; p2 < prodDados.length; p2++) {
+          var produtoId = String(prodDados[p2][pId] || '').trim();
           saldoVals.push([saldoPorProduto[produtoId] || 0]);
         }
         prodSheet.getRange(2, pSaldo + 1, pn, 1).setValues(saldoVals);
@@ -331,14 +359,9 @@ var SpreadsheetRepository = {
     }
 
     SpreadsheetApp.flush();
-    Utils.logInfo('Retrocálculo das colunas derivadas concluído (entrada/saida/saldo_atual).');
+    Utils.logInfo('Retrocálculo das colunas derivadas concluído (entrada/saida/saldo_atual/produto_nome).');
   },
 
-  /**
-   * Reescreve a linha de TOTAIS ao final da aba Movimentacoes com a soma de
-   * entradas e saídas. A linha fica sempre por último e é ignorada nas leituras
-   * por não possuir movimentacao_id.
-   */
   refreshMovementTotals: function(sheet) {
     if (!sheet) return;
     var lastCol = sheet.getLastColumn();

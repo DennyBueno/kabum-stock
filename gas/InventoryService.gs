@@ -310,6 +310,10 @@ var InventoryService = {
       ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
 
       // 5. Gravar a movimentação na planilha (incluindo ordem_registro)
+      var tamanhoTxt = String(targetProduct.tamanho_variacao || '').trim();
+      var produtoNomeTxt =
+        String(targetProduct.nome) + (tamanhoTxt ? ' (' + tamanhoTxt + ')' : '');
+
       SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
         ordem_registro: ordemRegistro,
         movimentacao_id: movId,
@@ -321,7 +325,8 @@ var InventoryService = {
         responsavel: userEmail,
         observacao: obs,
         entrada: ehEntrada ? quantidade : 0,
-        saida: ehEntrada ? 0 : quantidade
+        saida: ehEntrada ? 0 : quantidade,
+        produto_nome: produtoNomeTxt
       });
 
       // Atualizar data de alteração e saldo consolidado do produto
