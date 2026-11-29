@@ -81,6 +81,11 @@ function doPost(e) {
       saida = { success: false, message: 'Não autorizado.' };
     } else if (acao === 'consolidar') {
       saida = ProductService.consolidateDuplicateProducts();
+    } else if (acao === 'atualizar') {
+      SpreadsheetRepository.refreshDerivedSheets();
+      saida = { success: true, message: 'Abas reprocessadas.', backupStatus: 'OK' };
+    } else if (acao === 'diagnostico') {
+      saida = diagnosticoVendasDia();
     } else if (acao === 'reativar') {
       saida = ProductService.reactivateProduct({ produto_id: String(params.produto_id || '') });
     }
@@ -91,6 +96,15 @@ function doPost(e) {
   return ContentService.createTextOutput(JSON.stringify(saida)).setMimeType(
     ContentService.MimeType.JSON
   );
+}
+
+/**
+ * Reprocessa as abas derivadas (Vendas, Vendas Dia e totais) a partir do
+ * livro-razão. Útil quando a planilha parece defasada.
+ */
+function reprocessarAbas() {
+  SpreadsheetRepository.refreshDerivedSheets();
+  return Utils.responseSuccess(null, 'Abas reprocessadas com sucesso.', 'OK');
 }
 
 /**
@@ -165,4 +179,63 @@ function retryBackup() {
     return Utils.responseSuccess(null, 'Backup reprocessado com sucesso.', 'OK');
   }
   return Utils.responseError('Falha ao reprocessar backup: ' + (result.error || ''), 'FAILED');
+}
+
+/**
+ * Diagnóstico temporário: devolve as movimentações e a agregação da aba
+ * Vendas Dia para conferir por que um produto não aparece ou aparece zerado.
+ */
+function diagnosticoVendasDia() {
+  var movs = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_MOVIMENTACOES);
+  var prods = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
+
+  var saidas = [];
+  for (var i = 0; i < movs.length; i++) {
+    var m = movs[i];
+    if (String(m.tipo || '').toUpperCase() !== 'SAIDA') continue;
+    saidas.push({
+      data: String(m.data_hora),
+      produto_id: String(m.produto_id || ''),
+      produto_nome: String(m.produto_nome || ''),
+      qtd: Number(m.quantidade) || 0,
+      preco_unitario: String(m.preco_unitario),
+      valor_movimentacao: String(m.valor_movimentacao),
+      tipo_valor: typeof m.valor_movimentacao
+    });
+  }
+
+  var produtos = [];
+  for (var p = 0; p < prods.length; p++) {
+    produtos.push({
+      id: String(prods[p].produto_id || ''),
+      nome: String(prods[p].nome || ''),
+      tam: String(prods[p].tamanho_variacao || ''),
+      preco: String(prods[p].preco),
+      status: String(prods[p].status || '')
+    });
+  }
+
+  var abaDia = SpreadsheetRepository.getSpreadsheet().getSheetByName(
+    SpreadsheetRepository.SHEET_VENDAS_DIA
+  );
+  var diaValores = abaDia ? abaDia.getDataRange().getValues() : [];
+  var linhasDia = [];
+  for (var v = 1; v < diaValores.length; v++) {
+    var l = diaValores[v];
+    if (!String(l[0] || '').trim()) continue;
+    linhasDia.push({
+      data: String(l[0]),
+      produto: String(l[1] || ''),
+      tam: String(l[2] || ''),
+      qtd: String(l[3]),
+      valor: String(l[4])
+    });
+  }
+
+  return {
+    success: true,
+    data: { saidas: saidas, produtos: produtos, vendasDia: linhasDia },
+    message: saidas.length + ' saídas e ' + produtos.length + ' produtos.',
+    backupStatus: 'OK'
+  };
 }

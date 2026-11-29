@@ -12,7 +12,8 @@ import { Button } from '../components/ui/Button';
 
 export const SettingsPage: React.FC = () => {
   const { config, retryBackup,
-    consolidateDuplicates, isActionLoading, backupWarning, navigateTo } = useApp();
+    consolidateDuplicates,
+    reprocessarAbas, isActionLoading, backupWarning, navigateTo } = useApp();
   const isGas = isRunningInAppsScript();
 
   return (
@@ -197,15 +198,32 @@ export const SettingsPage: React.FC = () => {
             histórico das cópias para o registro que fica e apaga as linhas órfãs.
           </p>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={consolidateDuplicates}
-            isLoading={isActionLoading}
-            icon={<span>🧹</span>}
-          >
-            Consolidar produtos duplicados
-          </Button>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={consolidateDuplicates}
+              isLoading={isActionLoading}
+              icon={<span>🧹</span>}
+            >
+              Consolidar produtos duplicados
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={reprocessarAbas}
+              isLoading={isActionLoading}
+              icon={<span>🔄</span>}
+            >
+              Reprocessar abas
+            </Button>
+          </div>
+
+          <p style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '0.75rem', lineHeight: 1.4 }}>
+            Use "Reprocessar abas" quando as abas Vendas e Vendas Dia parecerem defasadas. Ela recalcula
+            tudo a partir do livro de movimentações, sem alterar nenhum lançamento.
+          </p>
         </div>
 
         {/* Seção 3: Contingência e Backup no Google Drive */}

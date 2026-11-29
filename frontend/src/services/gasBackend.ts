@@ -41,6 +41,10 @@ export class GasBackend implements IBackend {
     return callGasFunction<Movement[]>('getMovements', [filters]);
   }
 
+  async reprocessarAbas(): Promise<OperationResult<null>> {
+    return callGasFunction<OperationResult<null>>('reprocessarAbas', []);
+  }
+
   async consolidateDuplicates(): Promise<
     OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>
   > {

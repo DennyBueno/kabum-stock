@@ -720,12 +720,19 @@ var ProductService = {
 
     // Trabalho lento fora do lock: totais da aba e backup em JSON.
     if (apenasPreco) {
-      // Só o preço mudou: o valor vendido usa preço congelado, então basta
-      // atualizar a célula correspondente na aba Vendas.
+      // Só o preço mudou: a aba Vendas usa preço congelado, então basta a célula.
       try {
         SpreadsheetRepository.updateSalesSheetPrice(id, newPreco);
       } catch (precoErr) {
         Utils.logError('Falha ao atualizar o preço na aba Vendas.', precoErr);
+      }
+
+      // Vendas Dia usa o preço atual para saídas antigas que foram registradas
+      // sem preço — sem este refresh a aba fica defasada após uma promoção.
+      try {
+        SpreadsheetRepository.refreshDailySalesSheet(SpreadsheetRepository.getSpreadsheet());
+      } catch (diaErr) {
+        Utils.logError('Falha ao atualizar a aba Vendas Dia.', diaErr);
       }
     } else {
       SpreadsheetRepository.refreshDerivedSheets();

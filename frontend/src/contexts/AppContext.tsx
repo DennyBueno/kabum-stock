@@ -49,6 +49,7 @@ interface AppContextValue {
   consolidateDuplicates: () => Promise<
     OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>
   >;
+  reprocessarAbas: () => Promise<OperationResult<null>>;
   updateProduct: (id: string, payload: UpdateProductPayload) => Promise<OperationResult<Product>>;
   deactivateProduct: (id: string) => Promise<OperationResult>;
   registerMovement: (payload: RegisterMovementPayload) => Promise<OperationResult<Movement>>;
@@ -296,6 +297,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * Consolida produtos duplicados: mantém um registro por identidade,
    * reponta o histórico e remove as linhas órfãs.
    */
+  /**
+   * Força o recálculo das abas derivadas (Vendas, Vendas Dia, totais).
+   */
+  const handleReprocessarAbas = useCallback(async () => {
+    setIsActionLoading(true);
+    try {
+      const result = await backendService.reprocessarAbas();
+      if (result.success) {
+        await refreshData();
+        showToast(result.message || 'Abas reprocessadas com sucesso.', 'success');
+      } else {
+        showToast(result.message || 'Falha ao reprocessar as abas.', 'error');
+      }
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`Falha ao reprocessar as abas: ${msg}`, 'error');
+      return { success: false, message: msg };
+    } finally {
+      setIsActionLoading(false);
+    }
+  }, [refreshData, showToast]);
+
   const handleConsolidateDuplicates = useCallback(async () => {
     setIsActionLoading(true);
     try {
@@ -614,6 +638,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     createCategory: handleCreateCategory,
     reactivateProduct: handleReactivateProduct,
     consolidateDuplicates: handleConsolidateDuplicates,
+    reprocessarAbas: handleReprocessarAbas,
     updateProduct: handleUpdateProduct,
     deactivateProduct: handleDeactivateProduct,
     registerMovement: handleRegisterMovement,

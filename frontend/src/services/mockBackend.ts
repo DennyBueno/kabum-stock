@@ -446,6 +446,11 @@ export class MockBackend implements IBackend {
     };
   }
 
+  async reprocessarAbas(): Promise<OperationResult<null>> {
+    await delay(this.latencyMs);
+    return { success: true, data: null, message: 'Abas reprocessadas com sucesso.', backupStatus: 'OK' };
+  }
+
   async consolidateDuplicates(): Promise<
     OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>
   > {
