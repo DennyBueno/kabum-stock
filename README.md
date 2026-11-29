@@ -25,6 +25,22 @@ Desenvolver um protótipo simples, funcional e de custo zero de infraestrutura q
 
 ---
 
+## ✅ Funcionalidades Implementadas
+
+| Módulo | O que faz |
+|---|---|
+| **Catálogo** | Cadastro de produtos com categoria, tamanho variável, estoque mínimo e preço. Preço editável direto na tabela, sem abrir o formulário. |
+| **Categorias** | As sete categorias iniciais são semeadas na primeira execução e novas podem ser criadas pela própria interface, sem editar a planilha à mão. |
+| **Movimentações** | Entrada, saída e ajuste com saldo derivado do livro-razão. Idempotência por `request_id` evita lançamento duplicado em caso de reenvio. |
+| **Histórico** | Trilha auditável com entrada e saída por linha, saldo resultante, responsável e observação. |
+| **Painel Geral** | Indicadores de produtos ativos, itens físicos, estoque crítico e integridade da base. |
+| **Aba Vendas** | Giro por produto (vendido, entradas e saldo), ordenado do mais vendido. |
+| **Aba Vendas Dia** | Faturamento diário por produto, com preço congelado na saída e janela móvel de 7 dias. |
+| **Manutenção** | Reativar produto excluído, consolidar cadastros duplicados e reprocessar as abas derivadas. |
+| **Contingência** | Cópia de segurança `backup.json` no Google Drive a cada operação de escrita. |
+
+---
+
 ## 🏗️ Arquitetura da Solução
 
 ```
@@ -44,7 +60,7 @@ Desenvolver um protótipo simples, funcional e de custo zero de infraestrutura q
 1. **HTMLService sem Dependências Externas:** O frontend é compilado com `vite-plugin-singlefile`, incorporando todo o JavaScript e CSS diretamente no `index.html`.
 2. **Navegação por Estado Local:** Sem `React Router` nem `MemoryRouter`. A navegação interna é gerenciada por estado local (`AppPage`), garantindo leveza e imunidade a problemas de URL dentro do iframe sandbox do Apps Script.
 3. **Persistência Auditável:** A aba `Produtos` **não possui** coluna de quantidade estática independente. O saldo disponível é derivado matematicamente do histórico das movimentações (`ENTRADA_INICIAL`, `ENTRADA`, `SAIDA`, `AJUSTE`).
-4. **Concorrência Protegida:** Operações críticas de escrita utilizam `LockService.getScriptLock()` com timeout de até 30 segundos, prevenindo condições de corrida.
+4. **Concorrência Protegida:** Operações críticas de escrita utilizam `LockService.getScriptLock()` com `tryLock` e timeout curto. Quando o lock está preso, a operação registra o fato e segue, em vez de travar a fila de execuções.
 5. **Idempotência Atômica:** O `request_id` enviado pelo frontend é consultado e gravado dentro da região crítica protegida pelo lock, prevenindo duplicidades em submissões repetidas.
 6. **Configuração Isolada:** Todos os dados da Kabum Stock (nome, cores, categorias, tamanhos) ficam isolados em `frontend/src/config/company.config.ts`.
 7. **Isolamento de Ambientes:** As propriedades de cada usuário são gerenciadas por `PropertiesService.getUserProperties()`, permitindo que o desenvolvedor (ambiente Dev) e a responsável pela loja (produção) usem a mesma URL com dados e planilhas 100% isolados.
@@ -134,7 +150,7 @@ Protótipo publicado como Web App:
 
 - **URL de acesso:** https://script.google.com/macros/s/AKfycbwUPqxziR23QX2eqfdzO-flt6FecVsoZB3i7agQwFkBdHpaftyvwavyoyxwSaSdVd5wlA/exec
 - **Projeto no Apps Script:** `1QwX5MF9HyAvx2tpgpVtJLMUsIhvtEp2UD8UnjxrL-iHsmxbvxoG9n08m`
-- **Implantação:** `AKfycbwUPqxziR23QX2eqfdzO-flt6FecVsoZB3i7agQwFkBdHpaftyvwavyoyxwSaSdVd5wlA` (versão 1)
+- **Implantação:** `AKfycbwUPqxziR23QX2eqfdzO-flt6FecVsoZB3i7agQwFkBdHpaftyvwavyoyxwSaSdVd5wlA` (ID fixo — cada novo deploy com este mesmo ID atualiza o link acima, sem trocar a URL)
 - **Executar como:** usuário que acessa (`USER_ACCESSING`)
 - **Quem tem acesso:** qualquer pessoa com conta Google (`ANYONE`)
 
@@ -146,7 +162,9 @@ Para republicar após alterações:
 cd frontend && npm run build:gas
 cd .. && cp gas/appsscript.json dist-gas/appsscript.json   # o clasp create sobrescreve o manifesto
 clasp push --force
-clasp create-deployment --description "nova versão"
+clasp create-deployment \
+  --deploymentId AKfycbwUPqxziR23QX2eqfdzO-flt6FecVsoZB3i7agQwFkBdHpaftyvwavyoyxwSaSdVd5wlA \
+  --description "nova versão"
 ```
 
 ---
@@ -157,7 +175,7 @@ clasp create-deployment --description "nova versão"
 |---|---|:---:|
 | **Etapa 1** | Estrutura base, Vite, TypeScript, `company.config.ts`, tipos e build | ✅ **Concluída** |
 | **Etapa 2** | Camada de comunicação (`gasAdapter`), `MockBackend` e testes locais | ✅ **Concluída** |
-| **Etapa 3** | Inicialização Google: pasta Drive, planilha com 4 abas e categorias | ✅ **Concluída** |
+| **Etapa 3** | Inicialização Google: pasta Drive, planilha com 6 abas e categorias | ✅ **Concluída** |
 | **Etapa 4** | Backend: `ProductService`, validações e integridade | ✅ **Concluída** |
 | **Etapa 5** | Backend: `InventoryService`, cálculo dinâmico de saldos e `LockService` | ✅ **Concluída** |
 | **Etapa 6** | Frontend: Layout principal, navegação local e Dashboard de indicadores | ✅ **Concluída** |
