@@ -382,8 +382,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch (err) {
         // Falha de transporte, timeout ou resposta ambígua:
         // O backend PODE ter gravado a movimentação sem que a resposta chegasse ao cliente.
-        // O envelope é PRESERVADO no sessionStorage e no contexto como TIMEOUT_UNKNOWN.
         const errorMessage = err instanceof Error ? err.message : String(err);
+
+        // Reconciliação: antes de alarmar o usuário, verifique se a operação
+        // realmente chegou ao servidor. O timeout do navegador não é prova de
+        // falha — em geral a gravação concluiu e só a resposta atrasou.
+        let reconciliado = false;
+        try {
+          const movs = await backendService.getMovements();
+          reconciliado =
+            Array.isArray(movs) &&
+            movs.some((m) => (m as { request_id?: string }).request_id === payload.request_id);
+        } catch {
+          // Leitura também falhou: mantém o comportamento conservador abaixo.
+        }
+
+        if (reconciliado) {
+          try {
+            sessionStorage.removeItem(PENDING_STORAGE_KEY);
+          } catch {}
+          setPendingMovement(null);
+          showToast(`Movimentação de ${payload.tipo} registrada com sucesso!`, 'success');
+          await refreshData();
+          return {
+            success: true,
+            message: 'Operação confirmada no servidor após reconciliação.',
+          };
+        }
+
         const timeoutEnv: PendingMovement = {
           payload,
           createdAt: envelope.createdAt,

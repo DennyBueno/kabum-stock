@@ -68,6 +68,7 @@ export const Navigation: React.FC = () => {
             <span>{item.label}</span>
             {item.badge !== undefined && item.badge > 0 && (
               <span
+                title={`${item.badge} produto(s) com saldo no mínimo ou abaixo do estoque mínimo`}
                 style={{
                   backgroundColor: 'var(--color-danger)',
                   color: '#ffffff',

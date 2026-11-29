@@ -161,6 +161,8 @@ var InventoryService = {
 
     var lock = LockService.getScriptLock();
     var hasLock = false;
+    var ordemRegistro = 0;
+    var newMovement = null;
 
     try {
       hasLock = lock.waitLock(8000);
@@ -303,7 +305,7 @@ var InventoryService = {
       var obs = String(payload.observacao || '').trim();
 
       // CORREÇÃO 2: Obter ordem_registro monotônico sob o mesmo lock
-      var ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
+      ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
 
       // 5. Gravar a movimentação na planilha (incluindo ordem_registro)
       SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
@@ -328,13 +330,8 @@ var InventoryService = {
       // Confirmação atômica da ordem persistida em ScriptProperties pós-flush
       SpreadsheetRepository.commitOrdemRegistro(ordemRegistro);
 
-      // 6. Atualizar cópia de segurança backup.json
-      var backupRes = BackupService.updateBackup();
-      if (backupRes.success) {
-        PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
-      }
-
-      var newMovement = {
+      // 6. Cópia de segurança é gerada FORA do lock (ver abaixo).
+      newMovement = {
         ordem_registro: ordemRegistro,
         movimentacao_id: movId,
         request_id: requestId,
@@ -350,21 +347,30 @@ var InventoryService = {
         responsavel: userEmail,
         observacao: obs
       };
-
-      Utils.logInfo('Movimentação registrada com sucesso: ' + movId + ' (ordem=' + ordemRegistro + ', ' + tipo + ' ' + quantidade + ')');
-
-      return Utils.responseSuccess(
-        newMovement,
-        'Movimentação de ' + tipo + ' de ' + quantidade + ' item(ns) registrada com sucesso.',
-        backupRes.backupStatus,
-        backupRes.error || ''
-      );
     } catch (err) {
       Utils.logError('Erro crítico ao registrar movimentação:', err);
       return Utils.responseError('Falha ao registrar movimentação: ' + (err.message || String(err)));
     } finally {
       if (hasLock) lock.releaseLock();
     }
+
+    // Backup em JSON fora do lock: gravar no Drive pode demorar e, dentro do
+    // lock, fazia a chamada estourar o timeout do navegador — o que exibia o
+    // banner de "operação pendente" mesmo com a movimentação já gravada.
+    var backupRes = BackupService.updateBackup();
+    if (backupRes.success && ordemRegistro > 0) {
+      PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
+    }
+
+    Utils.logInfo('Movimentação registrada com sucesso: ' + newMovement.movimentacao_id +
+      ' (ordem=' + ordemRegistro + ', ' + tipo + ' ' + quantidade + ')');
+
+    return Utils.responseSuccess(
+      newMovement,
+      'Movimentação de ' + tipo + ' de ' + quantidade + ' item(ns) registrada com sucesso.',
+      backupRes.backupStatus,
+      backupRes.error || ''
+    );
   },
 
   /**
