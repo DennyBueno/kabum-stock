@@ -45,6 +45,10 @@ interface AppContextValue {
   retryBackup: () => Promise<void>;
   createProduct: (payload: CreateProductPayload) => Promise<OperationResult<Product>>;
   createCategory: (payload: CreateCategoryPayload) => Promise<OperationResult<Category>>;
+  reactivateProduct: (produtoId: string) => Promise<OperationResult<null>>;
+  consolidateDuplicates: () => Promise<
+    OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>
+  >;
   updateProduct: (id: string, payload: UpdateProductPayload) => Promise<OperationResult<Product>>;
   deactivateProduct: (id: string) => Promise<OperationResult>;
   registerMovement: (payload: RegisterMovementPayload) => Promise<OperationResult<Movement>>;
@@ -262,6 +266,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /**
    * Cria uma categoria nova e recarrega a lista usada pelo formulário.
    */
+  /**
+   * Devolve um produto INATIVO ao catálogo principal.
+   */
+  const handleReactivateProduct = useCallback(
+    async (produtoId: string): Promise<OperationResult<null>> => {
+      setIsActionLoading(true);
+      try {
+        const result = await backendService.reactivateProduct(produtoId);
+        if (result.success) {
+          await refreshData();
+          showToast(result.message || 'Produto reativado com sucesso.', 'success');
+        } else {
+          showToast(result.message || 'Falha ao reativar produto.', 'error');
+        }
+        return result;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Falha ao reativar produto: ${msg}`, 'error');
+        return { success: false, message: msg };
+      } finally {
+        setIsActionLoading(false);
+      }
+    },
+    [refreshData, showToast]
+  );
+
+  /**
+   * Consolida produtos duplicados: mantém um registro por identidade,
+   * reponta o histórico e remove as linhas órfãs.
+   */
+  const handleConsolidateDuplicates = useCallback(async () => {
+    setIsActionLoading(true);
+    try {
+      const result = await backendService.consolidateDuplicates();
+      if (result.success) {
+        await refreshData();
+        showToast(result.message || 'Produtos duplicados consolidados.', 'success');
+      } else {
+        showToast(result.message || 'Falha ao consolidar duplicados.', 'error');
+      }
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`Falha ao consolidar duplicados: ${msg}`, 'error');
+      return { success: false, message: msg };
+    } finally {
+      setIsActionLoading(false);
+    }
+  }, [refreshData, showToast]);
+
   const handleCreateCategory = useCallback(
     async (payload: CreateCategoryPayload): Promise<OperationResult<Category>> => {
       setIsActionLoading(true);
@@ -558,6 +612,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     retryBackup: handleRetryBackup,
     createProduct: handleCreateProduct,
     createCategory: handleCreateCategory,
+    reactivateProduct: handleReactivateProduct,
+    consolidateDuplicates: handleConsolidateDuplicates,
     updateProduct: handleUpdateProduct,
     deactivateProduct: handleDeactivateProduct,
     registerMovement: handleRegisterMovement,

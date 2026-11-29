@@ -12,6 +12,8 @@ interface ProductTableProps {
   products: Product[];
   onEdit: (product: Product) => void;
   onDeactivate: (product: Product) => void;
+  /** Devolve um produto inativo ao catálogo principal. */
+  onReactivate: (product: Product) => void;
   /** Grava o novo preço unitário direto da tabela, sem abrir o modal. */
   onPriceChange: (produtoId: string, preco: number) => void;
 }
@@ -26,6 +28,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
   products,
   onEdit,
   onDeactivate,
+  onReactivate,
   onPriceChange,
 }) => {
   const [editandoPrecoId, setEditandoPrecoId] = useState<string | null>(null);
@@ -274,9 +277,14 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                         </Button>
                       </div>
                     ) : (
-                      <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                        Preservado
-                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onReactivate(p)}
+                        title="Devolver este produto ao catálogo ativo"
+                      >
+                        ♻️ Reativar
+                      </Button>
                     )}
                   </td>
                 </tr>

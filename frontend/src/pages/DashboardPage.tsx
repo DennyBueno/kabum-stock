@@ -8,6 +8,24 @@ import { useApp } from '../contexts/AppContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 
+/** Rótulos legíveis para os tipos de movimentação (o enum não vai para a tela). */
+const rotuloMovimento = (tipo: string): string => {
+  switch (tipo) {
+    case 'ENTRADA':
+      return '📥 Entrada';
+    case 'ENTRADA_INICIAL':
+      return 'Carga Inicial';
+    case 'SAIDA':
+      return '📤 Saída';
+    case 'AJUSTE_POSITIVO':
+      return '➕ Ajuste (+)';
+    case 'AJUSTE_NEGATIVO':
+      return '➖ Ajuste (-)';
+    default:
+      return tipo;
+  }
+};
+
 export const DashboardPage: React.FC = () => {
   const { stats, products, navigateTo, config } = useApp();
 
@@ -287,7 +305,7 @@ export const DashboardPage: React.FC = () => {
                       </td>
                       <td style={{ padding: '0.65rem 0.5rem' }}>
                         <Badge variant={typeVariant} size="sm">
-                          {mov.tipo}
+                          {rotuloMovimento(mov.tipo)}
                         </Badge>
                       </td>
                       <td style={{ padding: '0.65rem 0.5rem', fontWeight: 600 }}>

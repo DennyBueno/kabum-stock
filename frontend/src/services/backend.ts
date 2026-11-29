@@ -39,6 +39,8 @@ export interface IBackend {
    */
   getCategories(): Promise<Category[]>;
   createCategory(payload: CreateCategoryPayload): Promise<OperationResult<Category>>;
+  reactivateProduct(produtoId: string): Promise<OperationResult<null>>;
+  consolidateDuplicates(): Promise<OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>>;
 
   /**
    * Lista todos os produtos cadastrados com seus saldos dinâmicos computados.

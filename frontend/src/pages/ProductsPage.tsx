@@ -17,6 +17,7 @@ export const ProductsPage: React.FC = () => {
     categories,
     createProduct,
     createCategory,
+    reactivateProduct,
     updateProduct,
     deactivateProduct,
     isActionLoading,
@@ -306,6 +307,9 @@ export const ProductsPage: React.FC = () => {
         products={filteredProducts}
         onEdit={handleOpenEditModal}
         onDeactivate={handleOpenDeactivateModal}
+        onReactivate={async (p) => {
+          await reactivateProduct(p.produto_id);
+        }}
         onPriceChange={handlePriceChange}
       />
 

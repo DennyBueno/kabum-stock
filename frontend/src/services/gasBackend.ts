@@ -41,6 +41,16 @@ export class GasBackend implements IBackend {
     return callGasFunction<Movement[]>('getMovements', [filters]);
   }
 
+  async consolidateDuplicates(): Promise<
+    OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>
+  > {
+    return callGasFunction('consolidateDuplicateProducts', []);
+  }
+
+  async reactivateProduct(produtoId: string): Promise<OperationResult<null>> {
+    return callGasFunction<OperationResult<null>>('reactivateProduct', [{ produto_id: produtoId }]);
+  }
+
   async createCategory(payload: CreateCategoryPayload): Promise<OperationResult<Category>> {
     return callGasFunction<OperationResult<Category>>('createCategory', [payload]);
   }

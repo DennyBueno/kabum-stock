@@ -446,6 +446,47 @@ export class MockBackend implements IBackend {
     };
   }
 
+  async consolidateDuplicates(): Promise<
+    OperationResult<{ removidos: number; grupos: number; movimentacoes: number }>
+  > {
+    await delay(this.latencyMs);
+    return {
+      success: true,
+      data: { removidos: 0, grupos: 0, movimentacoes: 0 },
+      message: 'Nenhum produto duplicado encontrado.',
+      backupStatus: 'OK',
+    };
+  }
+
+  async reactivateProduct(produtoId: string): Promise<OperationResult<null>> {
+    await delay(this.latencyMs);
+
+    const alvo = this.products.find((p) => p.produto_id === produtoId);
+    if (!alvo) return { success: false, message: 'Produto não encontrado.' };
+    if (alvo.ativo) return { success: true, data: null, message: 'Este produto já está ativo.', backupStatus: 'OK' };
+
+    const conflito = this.products.find(
+      (p) =>
+        p.produto_id !== produtoId &&
+        p.ativo &&
+        p.nome.trim().toLowerCase() === alvo.nome.trim().toLowerCase() &&
+        p.categoria_id === alvo.categoria_id &&
+        (p.tamanho || '') === (alvo.tamanho || '')
+    );
+    if (conflito) {
+      return {
+        success: false,
+        message:
+          'Já existe um produto ativo com este nome, categoria e tamanho. Use "Entrada de Estoque" nele.',
+      };
+    }
+
+    alvo.ativo = true;
+    alvo.atualizado_em = new Date().toISOString();
+
+    return { success: true, data: null, message: 'Produto reativado com sucesso.', backupStatus: 'OK' };
+  }
+
   async createCategory(payload: CreateCategoryPayload): Promise<OperationResult<Category>> {
     await delay(this.latencyMs);
 

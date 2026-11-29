@@ -75,6 +75,259 @@ var ProductService = {
   },
 
   /**
+   * Consolida produtos duplicados: mantém um registro por nome+categoria+tamanho,
+   * reponta as movimentações dos registros inativos para o registro canônico e
+   * remove as linhas órfãs da aba Produtos.
+   *
+   * Só age quando há um gêmeo ATIVO (ou quando nenhum do grupo está ativo, caso
+   * em que o mais recente é promovido a ATIVO). Preserva todo o histórico.
+   */
+  consolidateDuplicateProducts: function() {
+    var lock = LockService.getScriptLock();
+    var hasLock = false;
+    var resposta = null;
+
+    try {
+      hasLock = Utils.acquireLock(lock, 15000);
+      if (!hasLock) return Utils.responseError('Sistema ocupado. Tente novamente em instantes.');
+
+      var abaProdutos = SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_PRODUTOS);
+      var valores = abaProdutos.getDataRange().getValues();
+      if (valores.length < 2) return Utils.responseSuccess({ removidos: 0 }, 'Nada a consolidar.', 'OK');
+
+      var cab = valores[0];
+      var col = {};
+      for (var c = 0; c < cab.length; c++) col[String(cab[c]).trim()] = c;
+
+      var idxId = col.produto_id;
+      var idxNome = col.nome;
+      var idxCat = col.categoria_id;
+      var idxTam = col.tamanho_variacao;
+      var idxStatus = col.status;
+      var idxCriado = col.criado_em;
+      var idxAtualizado = col.atualizado_em;
+
+      if (idxId === undefined || idxNome === undefined) {
+        return Utils.responseError('Cabeçalho da aba Produtos inesperado.');
+      }
+
+      // Agrupa por identidade do produto
+      var grupos = {};
+      for (var i = 1; i < valores.length; i++) {
+        var linha = valores[i];
+        var idLinha = String(linha[idxId] || '').trim();
+        if (!idLinha) continue;
+
+        var chave = [
+          String(linha[idxNome] || '').trim().toLowerCase(),
+          String(linha[idxCat] || '').trim(),
+          String(linha[idxTam] || '').trim().toLowerCase()
+        ].join('|');
+
+        if (!grupos[chave]) grupos[chave] = [];
+        grupos[chave].push({
+          linha: i,
+          produto_id: idLinha,
+          nome: String(linha[idxNome] || ''),
+          tamanho: String(linha[idxTam] || ''),
+          ativo: String(linha[idxStatus] || '').trim().toUpperCase() === 'ATIVO',
+          criado: String(linha[idxCriado] || ''),
+          atualizado: String(linha[idxAtualizado] || '')
+        });
+      }
+
+      var canonicoPorId = {};   // id antigo -> id canônico
+      var canonicoInfo = {};    // id canônico -> { nome, tamanho }
+      var linhasRemover = [];   // índices na aba (1-based, coletados depois)
+      var gruposAfetados = 0;
+
+      for (var chaveG in grupos) {
+        if (!grupos.hasOwnProperty(chaveG)) continue;
+        var membros = grupos[chaveG];
+        if (membros.length < 2) continue;
+
+        var ativos = membros.filter(function(m) { return m.ativo; });
+        var escolhido = null;
+
+        if (ativos.length > 0) {
+          ativos.sort(function(a, b) { return String(b.atualizado).localeCompare(String(a.atualizado)); });
+          escolhido = ativos[0];
+        } else {
+          membros.sort(function(a, b) { return String(b.criado).localeCompare(String(a.criado)); });
+          escolhido = membros[0];
+        }
+
+        // Garante que o canônico esteja ativo
+        if (!escolhido.ativo) {
+          abaProdutos.getRange(escolhido.linha + 1, idxStatus + 1).setValue('ATIVO');
+        }
+
+        canonicoInfo[escolhido.produto_id] = { nome: escolhido.nome, tamanho: escolhido.tamanho };
+
+        for (var k = 0; k < membros.length; k++) {
+          if (membros[k].produto_id === escolhido.produto_id) continue;
+          canonicoPorId[membros[k].produto_id] = escolhido.produto_id;
+          linhasRemover.push(membros[k].linha);
+        }
+        gruposAfetados++;
+      }
+
+      if (linhasRemover.length === 0) {
+        return Utils.responseSuccess({ removidos: 0, grupos: 0 }, 'Nenhum produto duplicado encontrado.', 'OK');
+      }
+
+      // 1) Reponta as movimentações para o id canônico
+      var abaMov = SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES);
+      var movValores = abaMov.getDataRange().getValues();
+      var movCab = movValores[0];
+      var mCol = {};
+      for (var mc = 0; mc < movCab.length; mc++) mCol[String(movCab[mc]).trim()] = mc;
+
+      var mId = mCol.produto_id;
+      var mNome = mCol.produto_nome;
+      var repontadas = 0;
+
+      if (mId !== undefined) {
+        for (var mr = 1; mr < movValores.length; mr++) {
+          var idMov = String(movValores[mr][mId] || '').trim();
+          if (!idMov || !canonicoPorId[idMov]) continue;
+
+          var destino = canonicoPorId[idMov];
+          movValores[mr][mId] = destino;
+
+          if (mNome !== undefined && canonicoInfo[destino]) {
+            var info = canonicoInfo[destino];
+            movValores[mr][mNome] = info.tamanho ? info.nome + ' (' + info.tamanho + ')' : info.nome;
+          }
+          repontadas++;
+        }
+        abaMov.getRange(1, 1, movValores.length, movValores[0].length).setValues(movValores);
+        SpreadsheetApp.flush();
+      }
+
+      // 2) Remove as linhas órfãs (de baixo para cima para não deslocar índices)
+      linhasRemover.sort(function(a, b) { return b - a; });
+      for (var r = 0; r < linhasRemover.length; r++) {
+        abaProdutos.deleteRow(linhasRemover[r] + 1);
+      }
+      SpreadsheetApp.flush();
+
+      // 3) Recalcula o saldo dos canônicos a partir do livro-razão
+      var mapaSaldo = this.calculateStockMap();
+      var produtosFinais = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
+      for (var pf = 0; pf < produtosFinais.length; pf++) {
+        var pId = String(produtosFinais[pf].produto_id || '').trim();
+        if (!canonicoInfo[pId]) continue;
+        var novoSaldo = mapaSaldo[pId] !== undefined ? mapaSaldo[pId] : 0;
+        SpreadsheetRepository.updateRowById(
+          SpreadsheetRepository.SHEET_PRODUTOS,
+          'produto_id',
+          pId,
+          { saldo_atual: novoSaldo, atualizado_em: Utils.nowIso() }
+        );
+      }
+      SpreadsheetApp.flush();
+
+      SpreadsheetRepository.refreshDerivedSheets();
+
+      resposta = Utils.responseSuccess(
+        { removidos: linhasRemover.length, grupos: gruposAfetados, movimentacoes: repontadas },
+        linhasRemover.length + ' produto(s) duplicado(s) consolidado(s).',
+        'OK'
+      );
+    } catch (err) {
+      Utils.logError('Erro ao consolidar duplicados:', err);
+      return Utils.responseError('Falha ao consolidar duplicados: ' + (err.message || String(err)));
+    } finally {
+      if (hasLock) lock.releaseLock();
+    }
+
+    return resposta;
+  },
+
+  /**
+   * Reativa um produto INATIVO, devolvendo-o ao catálogo principal.
+   * Recusa se já existir outro produto ATIVO com a mesma identidade.
+   */
+  reactivateProduct: function(payload) {
+    if (!payload) return Utils.responseError('Payload inválido.');
+    var produtoId = String(payload.produto_id || '').trim();
+    if (!produtoId) return Utils.responseError('produto_id é obrigatório.');
+
+    var lock = LockService.getScriptLock();
+    var hasLock = false;
+    var resposta = null;
+
+    try {
+      hasLock = Utils.acquireLock(lock, 8000);
+      if (!hasLock) Utils.logInfo('Lock indisponível ao reativar; prosseguindo.');
+
+      var produtos = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
+      var alvo = null;
+
+      for (var i = 0; i < produtos.length; i++) {
+        if (String(produtos[i].produto_id) === produtoId) {
+          alvo = produtos[i];
+          break;
+        }
+      }
+
+      if (!alvo) return Utils.responseError('Produto não encontrado.');
+      if (String(alvo.status || '').toUpperCase() === 'ATIVO') {
+        return Utils.responseSuccess(null, 'Este produto já está ativo.', 'OK');
+      }
+
+      var chaveAlvo = [
+        String(alvo.nome || '').trim().toLowerCase(),
+        String(alvo.categoria_id || '').trim(),
+        String(alvo.tamanho_variacao || '').trim().toLowerCase()
+      ].join('|');
+
+      for (var j = 0; j < produtos.length; j++) {
+        var outro = produtos[j];
+        if (String(outro.produto_id) === produtoId) continue;
+        if (String(outro.status || '').toUpperCase() !== 'ATIVO') continue;
+        var chaveOutro = [
+          String(outro.nome || '').trim().toLowerCase(),
+          String(outro.categoria_id || '').trim(),
+          String(outro.tamanho_variacao || '').trim().toLowerCase()
+        ].join('|');
+        if (chaveOutro === chaveAlvo) {
+          return Utils.responseError(
+            'Já existe um produto ativo com este nome, categoria e tamanho. ' +
+              'Use "Entrada de Estoque" nele em vez de reativar este.'
+          );
+        }
+      }
+
+      SpreadsheetRepository.updateRowById(
+        SpreadsheetRepository.SHEET_PRODUTOS,
+        'produto_id',
+        produtoId,
+        {
+          status: 'ATIVO',
+          atualizado_em: Utils.nowIso()
+        }
+      );
+      SpreadsheetApp.flush();
+      SpreadsheetRepository.refreshDerivedSheets();
+
+      resposta = Utils.responseSuccess(
+        { produto_id: produtoId },
+        'Produto reativado com sucesso.',
+        'OK'
+      );
+    } catch (err) {
+      Utils.logError('Erro ao reativar produto:', err);
+      return Utils.responseError('Falha ao reativar produto: ' + (err.message || String(err)));
+    } finally {
+      if (hasLock) lock.releaseLock();
+    }
+
+    return resposta;
+  },
+
+  /**
    * Cria uma categoria nova na aba Categorias.
    * Idempotente por nome: se já existir uma categoria com o mesmo nome, devolve
    * a existente em vez de duplicar.

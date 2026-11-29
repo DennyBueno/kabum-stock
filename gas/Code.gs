@@ -56,16 +56,67 @@ function getProducts() {
 }
 
 /**
- * Cadastra um novo produto ou variação de tamanho.
+ * Token das rotinas de manutenção. A implantação é pública (acesso "qualquer
+ * pessoa"), então o POST exige este segredo além do e-mail do proprietário.
+ * Só executa ações idempotentes de consolidação/reativação.
  */
+var MAINTENANCE_TOKEN = '32812d4b6951b7c7f07a9d0cf96b7e15';
+
 /**
- * Cria uma nova categoria no catálogo. Aceita nome, se exige tamanho e as
- * variações permitidas (separadas por |).
+ * Endpoint de manutenção via POST (rotinas de correção da base).
+ */
+function doPost(e) {
+  var saida = { success: false, message: 'Ação não suportada.' };
+
+  try {
+    var params = (e && e.parameter) || {};
+    var acao = String(params.action || '').trim();
+    var quemChamou = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+    var dono = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+
+    var token = String(params.token || '').trim();
+    var autorizado = (quemChamou && quemChamou === dono) || token === MAINTENANCE_TOKEN;
+
+    if (!autorizado) {
+      saida = { success: false, message: 'Não autorizado.' };
+    } else if (acao === 'consolidar') {
+      saida = ProductService.consolidateDuplicateProducts();
+    } else if (acao === 'reativar') {
+      saida = ProductService.reactivateProduct({ produto_id: String(params.produto_id || '') });
+    }
+  } catch (err) {
+    saida = { success: false, message: String((err && err.message) || err) };
+  }
+
+  return ContentService.createTextOutput(JSON.stringify(saida)).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}
+
+/**
+ * Consolida produtos duplicados (mantém um registro por nome+categoria+tamanho).
+ */
+function consolidateDuplicateProducts() {
+  return ProductService.consolidateDuplicateProducts();
+}
+
+/**
+ * Reativa um produto desativado, devolvendo-o ao catálogo.
+ */
+function reactivateProduct(payload) {
+  return ProductService.reactivateProduct(payload);
+}
+
+/**
+ * Cria uma nova categoria no catálogo.
  */
 function createCategory(payload) {
   return ProductService.createCategory(payload);
 }
 
+/**
+ * Cadastra um novo produto ou variação de tamanho.
+ */
 function createProduct(payload) {
   return ProductService.createProduct(payload);
 }

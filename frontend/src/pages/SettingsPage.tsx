@@ -11,7 +11,8 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 
 export const SettingsPage: React.FC = () => {
-  const { config, retryBackup, isActionLoading, backupWarning, navigateTo } = useApp();
+  const { config, retryBackup,
+    consolidateDuplicates, isActionLoading, backupWarning, navigateTo } = useApp();
   const isGas = isRunningInAppsScript();
 
   return (
@@ -175,6 +176,36 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Seção: Manutenção da base */}
+        <div
+          style={{
+            backgroundColor: 'var(--color-bg-surface)',
+            border: '1px solid var(--color-border)',
+            borderRadius: 'var(--radius-md)',
+            padding: '1.25rem',
+          }}
+        >
+          <h2 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+            <span>🧹</span> Manutenção da base
+          </h2>
+
+          <p style={{ fontSize: '0.825rem', color: 'var(--color-text-secondary)', marginBottom: '1rem', lineHeight: 1.4 }}>
+            Se o mesmo produto aparecer mais de uma vez na aba Produtos (por exemplo, depois de excluir e
+            recadastrar), esta rotina mantém um único registro por nome, categoria e tamanho, transfere o
+            histórico das cópias para o registro que fica e apaga as linhas órfãs.
+          </p>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={consolidateDuplicates}
+            isLoading={isActionLoading}
+            icon={<span>🧹</span>}
+          >
+            Consolidar produtos duplicados
+          </Button>
         </div>
 
         {/* Seção 3: Contingência e Backup no Google Drive */}
