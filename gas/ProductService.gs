@@ -243,6 +243,7 @@ var ProductService = {
 
     var lock = LockService.getScriptLock();
     var hasLock = false;
+    var resposta = null;
 
     try {
       hasLock = lock.waitLock(8000);
@@ -281,18 +282,20 @@ var ProductService = {
       }
 
       var now = Utils.nowIso();
+      var stockMap = this.calculateStockMap();
+      var saldoAtual = stockMap[id] || 0;
+
       SpreadsheetRepository.updateRowById(SpreadsheetRepository.SHEET_PRODUTOS, 'produto_id', id, {
         nome: newName,
         categoria_id: newCatId,
         tamanho_variacao: newTamanho,
         estoque_minimo: newMinStock,
+        saldo_atual: saldoAtual,
         atualizado_em: now
       });
 
       SpreadsheetApp.flush();
-      var backupRes = BackupService.updateBackup();
 
-      var stockMap = this.calculateStockMap();
       var categories = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_CATEGORIAS);
       var catName = 'Categoria Desconhecida';
       for (var c = 0; c < categories.length; c++) {
@@ -309,20 +312,34 @@ var ProductService = {
         categoria_nome: catName,
         tamanho: newTamanho,
         unidade: 'unidade',
-        saldo_disponivel: stockMap[id] || 0,
+        saldo_disponivel: saldoAtual,
         estoque_minimo: newMinStock,
         ativo: String(targetProduct.status).toUpperCase() === 'ATIVO',
         criado_em: String(targetProduct.criado_em),
         atualizado_em: now
       };
 
-      return Utils.responseSuccess(updated, 'Produto atualizado com sucesso.', backupRes.backupStatus);
+      resposta = Utils.responseSuccess(updated, 'Produto atualizado com sucesso.', 'OK');
     } catch (err) {
       Utils.logError('Erro ao atualizar produto:', err);
       return Utils.responseError('Falha ao atualizar produto: ' + (err.message || String(err)));
     } finally {
       if (hasLock) lock.releaseLock();
     }
+
+    // Trabalho lento fora do lock: totais da aba e backup em JSON.
+    try {
+      SpreadsheetRepository.refreshMovementTotals(
+        SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES)
+      );
+    } catch (totaisErr) {
+      Utils.logError('Falha ao recalcular a linha de TOTAIS.', totaisErr);
+    }
+
+    var backupRes = BackupService.updateBackup();
+    resposta.backupStatus = backupRes.backupStatus;
+    resposta.backupMessage = backupRes.error || '';
+    return resposta;
   },
 
   /**

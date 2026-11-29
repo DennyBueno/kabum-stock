@@ -458,6 +458,7 @@ export class MockBackend implements IBackend {
     if (payload.nome !== undefined) product.nome = payload.nome.trim();
     if (payload.unidade !== undefined) product.unidade = payload.unidade.trim();
     if (payload.estoque_minimo !== undefined) product.estoque_minimo = payload.estoque_minimo;
+
     product.atualizado_em = new Date().toISOString();
 
     const backupStatus = this.simulateBackupFailures ? 'FAILED' : 'OK';
