@@ -64,6 +64,7 @@ var ProductService = {
         unidade: 'unidade',
         saldo_disponivel: stockMap[pid] !== undefined ? stockMap[pid] : 0,
         estoque_minimo: Number(p.estoque_minimo) || 0,
+        preco: Number(p.preco) || 0,
         ativo: String(p.status).toUpperCase() === 'ATIVO',
         criado_em: String(p.criado_em),
         atualizado_em: String(p.atualizado_em)
