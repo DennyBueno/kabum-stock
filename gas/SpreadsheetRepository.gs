@@ -10,13 +10,15 @@ var SpreadsheetRepository = {
   SHEET_MOVIMENTACOES: 'Movimentacoes',
   SHEET_CONFIGURACOES: 'Configuracoes',
   SHEET_VENDAS: 'Vendas',
+  SHEET_VENDAS_DIA: 'Vendas Dia',
 
   // Cabeçalhos contratuais definidos na arquitetura
   CATEGORIAS_HEADERS: ['categoria_id', 'nome', 'variacoes', 'status', 'criado_em'],
-  PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual'],
+  PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual', 'preco'],
   MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida', 'produto_nome'],
   CONFIGURACOES_HEADERS: ['chave', 'valor'],
-  VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status', 'total_movimentado'],
+  VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status', 'total_movimentado', 'preco', 'valor_vendido'],
+  VENDAS_DIA_HEADERS: ['data', 'produto', 'tamanho', 'qtd_vendida', 'valor_vendido'],
 
   /**
    * Obtém a instância da planilha principal utilizando o ID gravado em ScriptProperties.
@@ -39,7 +41,8 @@ var SpreadsheetRepository = {
       { name: this.SHEET_PRODUTOS, headers: this.PRODUTOS_HEADERS },
       { name: this.SHEET_MOVIMENTACOES, headers: this.MOVIMENTACOES_HEADERS },
       { name: this.SHEET_CONFIGURACOES, headers: this.CONFIGURACOES_HEADERS },
-      { name: this.SHEET_VENDAS, headers: this.VENDAS_HEADERS }
+      { name: this.SHEET_VENDAS, headers: this.VENDAS_HEADERS },
+      { name: this.SHEET_VENDAS_DIA, headers: this.VENDAS_DIA_HEADERS }
     ];
 
     for (var i = 0; i < requiredSheets.length; i++) {
@@ -82,6 +85,15 @@ var SpreadsheetRepository = {
         this.refreshSalesSheet(ss);
       } catch (vendasErr) {
         Utils.logError('Falha ao popular a aba Vendas.', vendasErr);
+      }
+    }
+
+    var vendasDiaSheet = ss.getSheetByName(this.SHEET_VENDAS_DIA);
+    if (vendasDiaSheet && vendasDiaSheet.getLastRow() <= 1) {
+      try {
+        this.refreshDailySalesSheet(ss);
+      } catch (diaErr) {
+        Utils.logError('Falha ao popular a aba Vendas Dia.', diaErr);
       }
     }
 
@@ -376,6 +388,126 @@ var SpreadsheetRepository = {
   },
 
   /**
+   * Reescreve a aba "Vendas Dia": saídas agrupadas por dia e por produto,
+   * dentro de uma janela móvel de 7 dias. Dias mais antigos saem sozinhos,
+   * então a aba "zera" naturalmente quando a semana vira.
+   */
+  refreshDailySalesSheet: function(ss) {
+    var sheet = ss ? ss.getSheetByName(this.SHEET_VENDAS_DIA) : null;
+    if (!sheet) return;
+
+    var movements = this.readAllRows(this.SHEET_MOVIMENTACOES);
+    var products = this.readAllRows(this.SHEET_PRODUTOS);
+
+    var precoPorProduto = {};
+    var nomePorProduto = {};
+    var tamPorProduto = {};
+    for (var i = 0; i < products.length; i++) {
+      var pr = products[i];
+      var pidProd = String(pr.produto_id || '').trim();
+      if (!pidProd) continue;
+      nomePorProduto[pidProd] = String(pr.nome || '');
+      tamPorProduto[pidProd] = String(pr.tamanho_variacao || '');
+      var pc = Number(pr.preco);
+      precoPorProduto[pidProd] = isNaN(pc) ? 0 : pc;
+    }
+
+    // Janela móvel: hoje e os 6 dias anteriores
+    var hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    var limite = new Date(hoje.getTime() - 6 * 24 * 60 * 60 * 1000);
+    var fuso = Session.getScriptTimeZone();
+
+    var porDia = {};
+    for (var m = 0; m < movements.length; m++) {
+      var mov = movements[m];
+      if (String(mov.tipo || '').trim().toUpperCase() !== 'SAIDA') continue;
+
+      var pid = String(mov.produto_id || '').trim();
+      if (!pid) continue;
+
+      var quando = mov.data_hora instanceof Date ? mov.data_hora : new Date(mov.data_hora);
+      if (isNaN(quando.getTime())) continue;
+      quando.setHours(0, 0, 0, 0);
+      if (quando.getTime() < limite.getTime()) continue;
+
+      var dia = Utilities.formatDate(quando, fuso, 'yyyy-MM-dd');
+      var chave = dia + '|' + pid;
+      if (!porDia[chave]) {
+        porDia[chave] = {
+          data: dia,
+          produto: nomePorProduto[pid] || String(mov.produto_nome || pid),
+          tamanho: tamPorProduto[pid] || '',
+          qtd: 0,
+          preco: precoPorProduto[pid] || 0
+        };
+      }
+      porDia[chave].qtd += Number(mov.quantidade) || 0;
+    }
+
+    var linhas = [];
+    for (var k in porDia) {
+      if (!porDia.hasOwnProperty(k)) continue;
+      var item = porDia[k];
+      linhas.push({
+        data: item.data,
+        produto: item.produto,
+        tamanho: item.tamanho,
+        qtd: item.qtd,
+        valor: item.preco * item.qtd
+      });
+    }
+
+    // Dia mais recente primeiro; dentro do dia, o mais vendido primeiro
+    linhas.sort(function (a, b) {
+      if (a.data !== b.data) return a.data < b.data ? 1 : -1;
+      return b.qtd - a.qtd;
+    });
+
+    var headers = this.VENDAS_DIA_HEADERS;
+    sheet.clear();
+
+    var headerRange = sheet.getRange(1, 1, 1, headers.length);
+    headerRange.setValues([headers]);
+    headerRange.setFontWeight('bold');
+    headerRange.setBackground('#7c3aed');
+    headerRange.setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+
+    if (linhas.length > 0) {
+      var valores = [];
+      for (var l = 0; l < linhas.length; l++) {
+        valores.push([linhas[l].data, linhas[l].produto, linhas[l].tamanho, linhas[l].qtd, linhas[l].valor]);
+      }
+      sheet.getRange(2, 1, valores.length, headers.length).setValues(valores);
+      sheet.getRange(2, 5, valores.length, 1).setNumberFormat('R$ #,##0.00');
+
+      for (var z = 0; z < linhas.length; z++) {
+        var faixa = z % 2 === 0 ? '#ffffff' : '#f7f7fa';
+        sheet.getRange(z + 2, 1, 1, headers.length).setBackground(faixa).setFontColor('#111827');
+      }
+
+      try {
+        var filtroExistente = sheet.getFilter();
+        if (filtroExistente) filtroExistente.remove();
+        sheet.getRange(1, 1, linhas.length + 1, headers.length).createFilter();
+      } catch (filtroErr) {
+        Utils.logInfo('Não foi possível aplicar filtro na aba Vendas Dia.', filtroErr);
+      }
+    }
+
+    var totalRow = linhas.length + 2;
+    var rotulo = ['TOTAIS', '', '', '', ''];
+    sheet.getRange(totalRow, 1, 1, headers.length).setValues([rotulo]);
+    if (linhas.length > 0) {
+      sheet.getRange(totalRow, 4).setFormula('=SUM(D2:D' + (linhas.length + 1) + ')');
+      sheet.getRange(totalRow, 5).setFormula('=SUM(E2:E' + (linhas.length + 1) + ')');
+      sheet.getRange(totalRow, 5).setNumberFormat('R$ #,##0.00');
+    }
+    sheet.getRange(totalRow, 1, 1, headers.length).setFontWeight('bold').setBackground('#ede9fe');
+  },
+
+  /**
    * Reescreve a aba Vendas: uma linha por produto (inclusive os desativados),
    * com o total vendido, o total de entradas e o saldo atual.
    *
@@ -417,6 +549,8 @@ var SpreadsheetRepository = {
       var saldoCol = Number(prod.saldo_atual);
       var saldo = isNaN(saldoCol) ? agg.entradas - agg.vendido : saldoCol;
       var ativo = String(prod.status || '').trim().toUpperCase() === 'ATIVO';
+      var precoNum = Number(prod.preco);
+      var preco = isNaN(precoNum) ? 0 : precoNum;
 
       linhas.push({
         produto_id: idProd,
@@ -425,7 +559,10 @@ var SpreadsheetRepository = {
         total_vendido: agg.vendido,
         total_entradas: agg.entradas,
         saldo_atual: saldo,
-        status: ativo ? 'ATIVO' : 'INATIVO'
+        status: ativo ? 'ATIVO' : 'INATIVO',
+        estoque_minimo: Number(prod.estoque_minimo) || 0,
+        preco: preco,
+        valor_vendido: preco * agg.vendido
       });
     }
 
@@ -457,10 +594,13 @@ var SpreadsheetRepository = {
           r.total_entradas,
           r.saldo_atual,
           r.status,
-          r.total_vendido + r.total_entradas
+          r.total_vendido + r.total_entradas,
+          r.preco,
+          r.valor_vendido
         ]);
       }
       sheet.getRange(2, 1, valores.length, headers.length).setValues(valores);
+      sheet.getRange(2, 9, valores.length, 2).setNumberFormat('R$ #,##0.00');
 
       // Faixas alternadas: leitura em formato de tabela, sem banding manual.
       for (var z = 0; z < linhas.length; z++) {
@@ -468,15 +608,21 @@ var SpreadsheetRepository = {
         sheet.getRange(z + 2, 1, 1, headers.length).setBackground(faixa).setFontColor('#111827');
       }
 
-      // Produtos excluídos do catálogo ficam em vermelho, sem sair do relatório.
-      // Aplicado DEPOIS da zebra para a marcação nunca ser sobrescrita.
+      // Marcações de estado — aplicadas DEPOIS da zebra para nunca serem
+      // sobrescritas. Ordem de prioridade: excluído > esgotado > a repor.
       for (var v = 0; v < linhas.length; v++) {
-        if (linhas[v].status !== 'ATIVO') {
-          sheet
-            .getRange(v + 2, 1, 1, headers.length)
-            .setBackground('#fecaca')
-            .setFontColor('#991b1b')
-            .setFontStyle('italic');
+        var item = linhas[v];
+        var faixa = sheet.getRange(v + 2, 1, 1, headers.length);
+
+        if (item.status !== 'ATIVO') {
+          // Excluído do catálogo: vermelho forte e itálico
+          faixa.setBackground('#fecaca').setFontColor('#991b1b').setFontStyle('italic');
+        } else if (item.saldo_atual <= 0) {
+          // Esgotado: vermelho
+          faixa.setBackground('#fee2e2').setFontColor('#b91c1c').setFontWeight('bold');
+        } else if (item.saldo_atual <= item.estoque_minimo) {
+          // No mínimo ou abaixo: âmbar de reposição
+          faixa.setBackground('#fef3c7').setFontColor('#92400e');
         }
       }
 
@@ -503,6 +649,7 @@ var SpreadsheetRepository = {
       sheet.getRange(totalRow, 5).setFormula('=SUM(E2:E' + ultima + ')');
       sheet.getRange(totalRow, 6).setFormula('=SUM(F2:F' + ultima + ')');
       sheet.getRange(totalRow, 8).setFormula('=SUM(H2:H' + ultima + ')');
+      sheet.getRange(totalRow, 10).setFormula('=SUM(J2:J' + ultima + ')');
     }
     sheet.getRange(totalRow, 1, 1, headers.length).setFontWeight('bold').setBackground('#ede9fe');
   },
@@ -527,6 +674,11 @@ var SpreadsheetRepository = {
       this.refreshSalesSheet(ss);
     } catch (e2) {
       Utils.logError('Falha ao recalcular a aba Vendas.', e2);
+    }
+    try {
+      this.refreshDailySalesSheet(ss);
+    } catch (e3) {
+      Utils.logError('Falha ao recalcular a aba Vendas Dia.', e3);
     }
   },
 

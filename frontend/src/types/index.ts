@@ -60,6 +60,8 @@ export interface Product {
   saldo_disponivel: number;
   /** Nível de alerta para estoque baixo */
   estoque_minimo: number;
+  /** Preço unitário de venda, em reais. Usado no valor vendido da aba Vendas. */
+  preco: number;
   ativo: boolean;
   criado_em: string;   // ISO 8601
   atualizado_em: string; // ISO 8601
@@ -181,6 +183,7 @@ export interface CreateProductPayload {
   unidade: string;
   estoque_inicial: number;
   estoque_minimo: number;
+  preco?: number;
 }
 
 export interface UpdateProductPayload {
@@ -189,6 +192,7 @@ export interface UpdateProductPayload {
   tamanho?: ShirtSize | '';
   unidade?: string;
   estoque_minimo?: number;
+  preco?: number;
 }
 
 export interface RegisterMovementPayload {

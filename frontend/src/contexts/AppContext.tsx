@@ -87,6 +87,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [initMessage, setInitMessage] = useState<string>('Conectando ao banco de dados...');
   const [backupWarning, setBackupWarning] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
+  const toastTimer = React.useRef<number | null>(null);
   /**
    * CORREÇÃO 1: Operação pendente com resultado desconhecido ou em trânsito.
    * Persistida no sessionStorage antes do voo para sobreviver à navegação interna e a F5.
@@ -95,10 +96,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const showToast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ text, type });
+    // Sem este timer o toast nunca sai da tela: ele apenas era substituído
+    // pelo próximo. Cada nova mensagem reinicia a contagem.
+    if (toastTimer.current !== null) {
+      window.clearTimeout(toastTimer.current);
+    }
+    toastTimer.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimer.current = null;
+    }, 4500);
   }, []);
 
   const hideToast = useCallback(() => {
+    if (toastTimer.current !== null) {
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
     setToast(null);
+  }, []);
+
+  // Limpa o timer pendente ao desmontar o provider
+  React.useEffect(() => {
+    return () => {
+      if (toastTimer.current !== null) {
+        window.clearTimeout(toastTimer.current);
+      }
+    };
   }, []);
 
   /**

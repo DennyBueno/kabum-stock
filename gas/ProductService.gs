@@ -147,6 +147,7 @@ var ProductService = {
 
       var estoqueInicial = Math.max(0, parseInt(payload.estoque_inicial, 10) || 0);
       var estoqueMinimo = Math.max(0, parseInt(payload.estoque_minimo, 10) || 0);
+      var precoUnitario = Math.max(0, Number(payload.preco) || 0);
       var now = Utils.nowIso();
       var produtoId = Utils.generateId('PRD');
 
@@ -173,6 +174,7 @@ var ProductService = {
           nome: nome,
           status: 'ATIVO',
           estoque_minimo: estoqueMinimo,
+          preco: precoUnitario,
           atualizado_em: now
         });
       } else {
@@ -186,7 +188,8 @@ var ProductService = {
           status: 'ATIVO',
           criado_em: now,
           atualizado_em: now,
-          saldo_atual: 0
+          saldo_atual: 0,
+          preco: precoUnitario
         });
       }
 
@@ -238,6 +241,7 @@ var ProductService = {
         unidade: 'unidade',
         saldo_disponivel: saldoConsolidado,
         estoque_minimo: estoqueMinimo,
+        preco: precoUnitario,
         ativo: true,
         criado_em: now,
         atualizado_em: now
@@ -297,6 +301,7 @@ var ProductService = {
       var newCatId = payload.categoria_id !== undefined ? String(payload.categoria_id).trim() : String(targetProduct.categoria_id);
       var newTamanho = payload.tamanho !== undefined ? String(payload.tamanho).trim() : String(targetProduct.tamanho_variacao || '');
       var newMinStock = payload.estoque_minimo !== undefined ? Math.max(0, parseInt(payload.estoque_minimo, 10) || 0) : Number(targetProduct.estoque_minimo);
+      var newPreco = payload.preco !== undefined ? Math.max(0, Number(payload.preco) || 0) : Number(targetProduct.preco) || 0;
 
       if (!newName) return Utils.responseError('O nome do produto não pode ficar em branco.');
 
@@ -323,6 +328,7 @@ var ProductService = {
         categoria_id: newCatId,
         tamanho_variacao: newTamanho,
         estoque_minimo: newMinStock,
+        preco: newPreco,
         saldo_atual: saldoAtual,
         atualizado_em: now
       });
@@ -347,6 +353,7 @@ var ProductService = {
         unidade: 'unidade',
         saldo_disponivel: saldoAtual,
         estoque_minimo: newMinStock,
+        preco: newPreco,
         ativo: String(targetProduct.status).toUpperCase() === 'ATIVO',
         criado_em: String(targetProduct.criado_em),
         atualizado_em: now

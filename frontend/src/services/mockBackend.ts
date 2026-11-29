@@ -99,6 +99,7 @@ export class MockBackend implements IBackend {
         tamanho: 'M',
         unidade: 'unidade',
         estoque_minimo: 5,
+        preco: 89.9,
         ativo: true,
         criado_em: now,
         atualizado_em: now,
@@ -111,6 +112,7 @@ export class MockBackend implements IBackend {
         tamanho: 'G',
         unidade: 'unidade',
         estoque_minimo: 5,
+        preco: 89.9,
         ativo: true,
         criado_em: now,
         atualizado_em: now,
@@ -123,6 +125,7 @@ export class MockBackend implements IBackend {
         tamanho: '',
         unidade: 'garrafa',
         estoque_minimo: 10,
+        preco: 18.5,
         ativo: true,
         criado_em: now,
         atualizado_em: now,
@@ -135,6 +138,7 @@ export class MockBackend implements IBackend {
         tamanho: '',
         unidade: 'unidade',
         estoque_minimo: 15,
+        preco: 7.0,
         ativo: true,
         criado_em: now,
         atualizado_em: now,
@@ -147,6 +151,7 @@ export class MockBackend implements IBackend {
         tamanho: '',
         unidade: 'garrafa',
         estoque_minimo: 8,
+        preco: 4.0,
         ativo: true,
         criado_em: now,
         atualizado_em: now,
@@ -388,6 +393,7 @@ export class MockBackend implements IBackend {
       unidade: payload.unidade || COMPANY_CONFIG.defaults.unit,
       saldo_disponivel: payload.estoque_inicial,
       estoque_minimo: payload.estoque_minimo,
+      preco: Math.max(0, Number(payload.preco) || 0),
       ativo: true,
       criado_em: now,
       atualizado_em: now,
@@ -458,6 +464,7 @@ export class MockBackend implements IBackend {
     if (payload.nome !== undefined) product.nome = payload.nome.trim();
     if (payload.unidade !== undefined) product.unidade = payload.unidade.trim();
     if (payload.estoque_minimo !== undefined) product.estoque_minimo = payload.estoque_minimo;
+    if (payload.preco !== undefined) product.preco = Math.max(0, Number(payload.preco) || 0);
 
     product.atualizado_em = new Date().toISOString();
 

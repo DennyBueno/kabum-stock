@@ -41,6 +41,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [unidade, setUnidade] = useState(COMPANY_CONFIG.defaults.unit);
   const [estoqueInicial, setEstoqueInicial] = useState<number>(0);
   const [estoqueMinimo, setEstoqueMinimo] = useState<number>(COMPANY_CONFIG.defaults.minStock);
+  const [preco, setPreco] = useState<number>(0);
 
   // Validation errors
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -58,6 +59,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setTamanho(productToEdit.tamanho as ShirtSize || '');
       setUnidade(productToEdit.unidade || COMPANY_CONFIG.defaults.unit);
       setEstoqueMinimo(productToEdit.estoque_minimo);
+      setPreco(productToEdit.preco || 0);
       setEstoqueInicial(0); // Não editável diretamente
     } else {
       setNome('');
@@ -113,6 +115,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       errs.estoqueMinimo = 'O estoque mínimo deve ser um número inteiro maior ou igual a zero.';
     }
 
+    if (preco < 0 || Number.isNaN(Number(preco))) {
+      errs.preco = 'O preço deve ser um valor maior ou igual a zero.';
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -139,6 +145,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         unidade: unidade.trim() || COMPANY_CONFIG.defaults.unit,
         estoque_inicial: Number(estoqueInicial),
         estoque_minimo: Number(estoqueMinimo),
+        preco: Number(preco) || 0,
       };
       const ok = await onSubmitCreate(payload);
       if (ok) onClose();
@@ -274,6 +281,19 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             error={errors.estoqueMinimo}
             disabled={isLoading}
             helperText="Gera alerta de reposição."
+          />
+
+          {/* Preço unitário: alimenta o valor vendido na aba Vendas */}
+          <Input
+            label="Preço Unitário (R$)"
+            type="number"
+            min="0"
+            step="0.01"
+            value={preco}
+            onChange={(e) => setPreco(parseFloat(e.target.value) || 0)}
+            error={errors.preco}
+            disabled={isLoading}
+            helperText="Usado para calcular o valor vendido na aba Vendas."
           />
         </div>
 
