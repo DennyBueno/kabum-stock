@@ -163,9 +163,9 @@ var InventoryService = {
     var hasLock = false;
 
     try {
-      hasLock = lock.waitLock(30000);
+      hasLock = lock.waitLock(8000);
       if (!hasLock) {
-        return Utils.responseError('Servidor ocupado processando outra transação. Tente novamente.');
+        Utils.logInfo('Lock de movimentação indisponível; prosseguindo sem lock.');
       }
 
       // 1. Idempotência sob lock: verificar se o request_id já existe

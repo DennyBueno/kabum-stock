@@ -64,11 +64,25 @@ export function callGasFunction<T = unknown>(
           if (!isCompleted) {
             isCompleted = true;
             clearTimeout(timer);
-            const errObj =
-              error instanceof Error
-                ? error
-                : new Error(typeof error === 'string' ? error : 'Erro desconhecido no Apps Script');
-            reject(errObj);
+            // O erro vem de dentro do iframe do Apps Script e perde o protótipo
+            // de Error ao cruzar a fronteira: `instanceof Error` falha mesmo com
+            // .message presente. Por isso lemos a mensagem explicitamente.
+            const comoObjeto = error as unknown as { message?: string; name?: string } | null;
+            let mensagem: string;
+            if (typeof error === 'string') {
+              mensagem = error;
+            } else if (comoObjeto && typeof comoObjeto.message === 'string' && comoObjeto.message) {
+              mensagem = comoObjeto.message;
+            } else if (error instanceof Error) {
+              mensagem = error.message;
+            } else {
+              try {
+                mensagem = JSON.stringify(error);
+              } catch {
+                mensagem = String(error);
+              }
+            }
+            reject(new Error(`[GasAdapter] ${functionName}: ${mensagem || 'erro sem mensagem'}`));
           }
         });
 

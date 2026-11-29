@@ -73,31 +73,76 @@ var Initialization = {
    * Totalmente idempotente e protegido por LockService.getScriptLock().
    */
   setupIfNeeded: function() {
+    var props = PropertiesService.getScriptProperties();
+    var idExistente = props.getProperty('SPREADSHEET_ID');
+    var backupExistente = props.getProperty('BACKUP_FILE_ID');
+
+    // Caminho rápido: planilha já provisionada.
+    // Não usa lock — evita contenção quando várias abas chamam ao mesmo tempo.
+    // Depende só do SPREADSHEET_ID: a ausência do backup não deve forçar
+    // reprovisionamento (era isso que recriava a base a cada carga).
+    if (idExistente) {
+      try {
+        var ssRapido = SpreadsheetApp.openById(idExistente);
+        SpreadsheetRepository.ensureSheetsStructure(ssRapido);
+        this.seedCategoriesIfEmpty(ssRapido);
+        return Utils.responseSuccess(
+          this.getConfigData(idExistente, backupExistente, props.getProperty('FOLDER_ID')),
+          'Ambiente já inicializado e recursos validados com sucesso.',
+          'OK'
+        );
+      } catch (rapidoErr) {
+        Utils.logInfo('Caminho rápido falhou; provisionando com lock.', rapidoErr);
+      }
+    }
+
     var lock = LockService.getScriptLock();
     var hasLock = false;
 
     try {
       // Bloqueio de concorrência com timeout de 30 segundos
-      hasLock = lock.waitLock(30000);
+      hasLock = lock.waitLock(8000);
       if (!hasLock) {
-        throw new Error('Tempo limite excedido aguardando liberação do lock de inicialização.');
+        // Outra execução pode ter provisionado o ambiente enquanto esperávamos.
+        var idAgora = props.getProperty('SPREADSHEET_ID');
+        var backupAgora = props.getProperty('BACKUP_FILE_ID');
+        if (idAgora && backupAgora) {
+          return Utils.responseSuccess(
+            this.getConfigData(idAgora, backupAgora, props.getProperty('FOLDER_ID')),
+            'Ambiente inicializado por outra sessão concorrente.',
+            'OK'
+          );
+        }
+        // Lock preso por execução anterior: NÃO bloqueia a aplicação.
+        // Segue com o provisionamento sem o lock — o pior cenário é uma
+        // planilha duplicada, que é preferível a deixar o app inutilizável.
+        Utils.logInfo('Lock de inicialização indisponível; provisionando sem lock.');
       }
 
-      var props = PropertiesService.getScriptProperties();
       var spreadsheetId = props.getProperty('SPREADSHEET_ID');
       var backupFileId = props.getProperty('BACKUP_FILE_ID');
 
-      // 1. Verificar se os arquivos já existem fisicamente no Google Drive
-      if (spreadsheetId && backupFileId) {
+      // 1. Verificar se a planilha já existe fisicamente no Google Drive.
+      //    O backup pode estar ausente: nesse caso ele é gerado, mas a planilha
+      //    existente NUNCA é recriada — recriar duplicava a base a cada carga
+      //    e mantinha o lock ocupado, travando os cadastros.
+      if (spreadsheetId) {
         try {
           var existingSS = DriveApp.getFileById(spreadsheetId);
-          var existingBackup = DriveApp.getFileById(backupFileId);
 
-          if (existingSS && existingBackup) {
+          if (existingSS) {
             Utils.logInfo('Ambiente já configurado e ativo. Reutilizando recursos existentes.');
             var ssInstance = SpreadsheetApp.openById(spreadsheetId);
             SpreadsheetRepository.ensureSheetsStructure(ssInstance);
             this.seedCategoriesIfEmpty(ssInstance);
+            if (!backupFileId) {
+              try {
+                BackupService.updateBackup();
+                backupFileId = props.getProperty('BACKUP_FILE_ID') || '';
+              } catch (backupErr) {
+                Utils.logInfo('Backup ausente; será regenerado na próxima gravação.', backupErr);
+              }
+            }
             return Utils.responseSuccess(
               this.getConfigData(spreadsheetId, backupFileId, props.getProperty('FOLDER_ID')),
               'Ambiente já inicializado e recursos validados com sucesso.',
@@ -105,7 +150,7 @@ var Initialization = {
             );
           }
         } catch (checkErr) {
-          Utils.logInfo('Recursos prévios não encontrados ou inacessíveis. Provisionando nova base.', checkErr);
+          Utils.logInfo('Planilha prévia não encontrada ou inacessível. Provisionando nova base.', checkErr);
         }
       }
 

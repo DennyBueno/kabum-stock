@@ -92,11 +92,13 @@ var ProductService = {
 
     var lock = LockService.getScriptLock();
     var hasLock = false;
+    var createdProduct = null;
+    var ordemRegistro = 0;
 
     try {
-      hasLock = lock.waitLock(30000);
+      hasLock = lock.waitLock(8000);
       if (!hasLock) {
-        return Utils.responseError('Servidor ocupado. Tente novamente em alguns segundos.');
+        Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
       }
 
       var categories = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_CATEGORIAS);
@@ -164,7 +166,7 @@ var ProductService = {
         var movId = Utils.generateId('MOV');
         var reqId = 'REQ-INIT-' + produtoId;
         // CORREÇÃO 2: ordem_registro obtido sob o mesmo lock ativo
-        var ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
+        ordemRegistro = SpreadsheetRepository.getNextOrdemRegistro();
         SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
           ordem_registro: ordemRegistro,
           movimentacao_id: movId,
@@ -185,13 +187,7 @@ var ProductService = {
         SpreadsheetRepository.commitOrdemRegistro(ordemRegistro);
       }
 
-      // 3. Atualizar backup em JSON
-      var backupRes = BackupService.updateBackup();
-      if (backupRes.success && estoqueInicial > 0) {
-        PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
-      }
-
-      var createdProduct = {
+      createdProduct = {
         produto_id: produtoId,
         nome: nome,
         categoria_id: categoriaId,
@@ -204,20 +200,27 @@ var ProductService = {
         criado_em: now,
         atualizado_em: now
       };
-
-      Utils.logInfo('Produto cadastrado com sucesso: ' + produtoId);
-      return Utils.responseSuccess(
-        createdProduct,
-        'Produto cadastrado com sucesso.',
-        backupRes.backupStatus,
-        backupRes.error || ''
-      );
     } catch (err) {
       Utils.logError('Erro ao cadastrar produto:', err);
       return Utils.responseError('Falha ao cadastrar produto: ' + (err.message || String(err)));
     } finally {
       if (hasLock) lock.releaseLock();
     }
+
+    // O backup em JSON é feito FORA do lock: gravar no Drive pode demorar e,
+    // dentro do lock, fazia outras transações estourarem o tempo de espera.
+    var backupRes = BackupService.updateBackup();
+    if (backupRes.success && ordemRegistro > 0) {
+      PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
+    }
+
+    Utils.logInfo('Produto cadastrado com sucesso: ' + createdProduct.produto_id);
+    return Utils.responseSuccess(
+      createdProduct,
+      'Produto cadastrado com sucesso.',
+      backupRes.backupStatus,
+      backupRes.error || ''
+    );
   },
 
   /**
@@ -230,8 +233,8 @@ var ProductService = {
     var hasLock = false;
 
     try {
-      hasLock = lock.waitLock(30000);
-      if (!hasLock) return Utils.responseError('Servidor ocupado. Tente novamente.');
+      hasLock = lock.waitLock(8000);
+      if (!hasLock) Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
 
       var products = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
       var targetProduct = null;
@@ -321,8 +324,8 @@ var ProductService = {
     var hasLock = false;
 
     try {
-      hasLock = lock.waitLock(30000);
-      if (!hasLock) return Utils.responseError('Servidor ocupado. Tente novamente.');
+      hasLock = lock.waitLock(8000);
+      if (!hasLock) Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
 
       var updated = SpreadsheetRepository.updateRowById(
         SpreadsheetRepository.SHEET_PRODUTOS,

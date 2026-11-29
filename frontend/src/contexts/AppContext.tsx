@@ -119,35 +119,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
-  // Atualização em lote dos dados de produtos, estatísticas e categorias
+  // Atualização em lote dos dados de produtos, estatísticas e categorias.
+  // Usa allSettled: a falha de uma chamada não descarta as demais.
   const refreshData = useCallback(async () => {
-    try {
-      const [cats, prods, movs, st] = await Promise.all([
-        backendService.getCategories(),
-        backendService.getProducts(),
-        backendService.getMovements(),
-        backendService.getDashboardStats(),
-      ]);
-      const listaCategorias = Array.isArray(cats) && cats.length > 0 ? cats : fallbackCategories;
-      if (!Array.isArray(cats) || cats.length === 0) {
-        console.warn(
-          '[AppContext] Backend retornou a aba Categorias vazia. Usando as categorias do company.config.ts como contingência.'
-        );
-      }
-      setCategories(listaCategorias);
-      setProducts(prods);
-      setMovements(movs);
-      setStats(st);
-    } catch (err) {
-      console.error('[AppContext] Erro ao atualizar dados:', err);
-      setCategories((atuais) => (atuais.length > 0 ? atuais : fallbackCategories));
-      showToast('Erro ao atualizar dados: ' + (err instanceof Error ? err.message : String(err)), 'error');
+    const [catsR, prodsR, movsR, stR] = await Promise.allSettled([
+      backendService.getCategories(),
+      backendService.getProducts(),
+      backendService.getMovements(),
+      backendService.getDashboardStats(),
+    ]);
+
+    const falhas: string[] = [];
+
+    const cats = catsR.status === 'fulfilled' ? catsR.value : (falhas.push('categorias'), [] as Category[]);
+    const prods = prodsR.status === 'fulfilled' ? prodsR.value : (falhas.push('produtos'), [] as Product[]);
+    const movs = movsR.status === 'fulfilled' ? movsR.value : (falhas.push('movimentações'), [] as Movement[]);
+    const st = stR.status === 'fulfilled' ? stR.value : (falhas.push('indicadores'), null);
+
+    const listaCategorias = Array.isArray(cats) && cats.length > 0 ? cats : fallbackCategories;
+    if (!Array.isArray(cats) || cats.length === 0) {
+      console.warn(
+        '[AppContext] Backend retornou a aba Categorias vazia. Usando as categorias do company.config.ts como contingência.'
+      );
+    }
+
+    setCategories(listaCategorias);
+    setProducts(prods);
+    setMovements(movs);
+    setStats(st);
+
+    if (falhas.length > 0) {
+      const motivo = (r: PromiseSettledResult<unknown>): string => {
+        if (r.status !== 'rejected') return '';
+        const x = r.reason as { message?: string; error?: string } | null | undefined;
+        if (x && typeof x === 'object') return String(x.message || x.error || JSON.stringify(x));
+        return String(x);
+      };
+      const detalhe = motivo(catsR) || motivo(prodsR) || motivo(movsR) || motivo(stR);
+      console.error('[AppContext] Chamadas com falha ao atualizar dados:', falhas,
+        { categorias: catsR, produtos: prodsR, movimentacoes: movsR, indicadores: stR });
+      showToast(`Falha ao carregar: ${falhas.join(', ')} — ${detalhe || 'sem detalhe'}`, 'error');
     }
   }, [showToast, fallbackCategories]);
 
   // Inicialização inicial do ambiente
   useEffect(() => {
     async function init() {
+      let initErro = '';
       try {
         setIsLoading(true);
         setInitMessage('Inicializando ambiente e validando planilhas...');
@@ -158,22 +176,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (initResult.backupStatus === 'FAILED') {
             setBackupWarning(initResult.backupMessage || 'Atenção: A cópia de segurança inicial no Drive falhou.');
           }
-          await refreshData();
-          setCurrentPage('dashboard');
         } else {
+          initErro = `Inicialização: ${initResult.message || 'não retornou sucesso'}`;
           setInitMessage(`Aviso: ${initResult.message || 'Falha ao inicializar.'}`);
-          setCurrentPage('dashboard');
+          console.warn('[AppContext] initialize() não retornou sucesso:', initResult);
         }
       } catch (err) {
-        setInitMessage(`Falha na inicialização: ${err instanceof Error ? err.message : String(err)}`);
-        setCurrentPage('dashboard');
+        const msg = err instanceof Error ? err.message : String(err);
+        initErro = `Inicialização falhou: ${msg}`;
+        setInitMessage(`Falha na inicialização: ${msg}`);
+        console.error('[AppContext] Exceção em initialize():', err);
       } finally {
+        // Carrega os dados em QUALQUER desfecho. Sem isso, uma falha na
+        // inicialização deixa categorias, produtos e indicadores vazios na tela.
+        await refreshData();
+        setCurrentPage('dashboard');
         setIsLoading(false);
+        // Exibido por último para não ser sobrescrito pelo aviso do refreshData.
+        if (initErro) showToast(initErro, 'error');
       }
     }
 
     init();
-  }, [refreshData]);
+  }, [refreshData, showToast]);
 
   const navigateTo = useCallback((page: AppPage) => {
     setCurrentPage(page);
