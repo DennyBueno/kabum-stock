@@ -210,8 +210,8 @@ export const HistoryPage: React.FC = () => {
                   <th style={{ padding: '0.75rem 1rem' }}>Tipo</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Produto</th>
                   <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Tam</th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Qtd</th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Saldo Ant.</th>
+                  <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Entrada</th>
+                  <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Saída</th>
                   <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Saldo Result.</th>
                   <th style={{ padding: '0.75rem 1rem' }}>Responsável / Obs</th>
                 </tr>
@@ -276,23 +276,32 @@ export const HistoryPage: React.FC = () => {
                         )}
                       </td>
 
-                      {/* Quantidade */}
+                      {/* Entrada */}
                       <td
                         style={{
                           padding: '0.75rem 1rem',
                           textAlign: 'right',
                           fontWeight: 700,
                           fontSize: '0.95rem',
-                          color: isDeduction ? 'var(--color-danger)' : 'var(--color-success)',
+                          color: isDeduction ? 'var(--color-text-muted)' : 'var(--color-success)',
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {isDeduction ? `-${m.quantidade}` : `+${m.quantidade}`}
+                        {isDeduction ? '—' : `+${m.quantidade}`}
                       </td>
 
-                      {/* Saldo Anterior */}
-                      <td style={{ padding: '0.75rem 1rem', textAlign: 'right', color: 'var(--color-text-muted)' }}>
-                        {m.saldo_anterior}
+                      {/* Saída */}
+                      <td
+                        style={{
+                          padding: '0.75rem 1rem',
+                          textAlign: 'right',
+                          fontWeight: 700,
+                          fontSize: '0.95rem',
+                          color: isDeduction ? 'var(--color-danger)' : 'var(--color-text-muted)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isDeduction ? `-${m.quantidade}` : '—'}
                       </td>
 
                       {/* Saldo Resultante */}
