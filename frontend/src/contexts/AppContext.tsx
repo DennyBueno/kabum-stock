@@ -424,7 +424,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPendingMovement(timeoutEnv);
 
         showToast(
-          '⚠️ Falha de comunicação ou tempo limite. A operação pode ter sido gravada no servidor. Use "Reenviar" para confirmar com segurança.',
+          'Falha de comunicação ao registrar. Tente novamente — o sistema evita duplicar.',
           'error'
         );
 
