@@ -135,29 +135,40 @@ export const SettingsPage: React.FC = () => {
             <span>📊</span> Banco de Dados Google Sheets
           </h2>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-            <div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Nome da Planilha</div>
               <div style={{ fontWeight: 600, marginTop: '0.25rem' }}>
                 {config ? config.spreadsheetName : 'Kabum Stock - Banco de Dados'}
               </div>
             </div>
 
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>ID da Planilha (ScriptProperties)</div>
-              <div style={{ fontWeight: 600, marginTop: '0.25rem', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--color-accent-light)' }}>
+              <div
+                style={{
+                  fontWeight: 600,
+                  marginTop: '0.25rem',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.8rem',
+                  color: 'var(--color-accent-light)',
+                  wordBreak: 'break-all',
+                  overflowWrap: 'anywhere',
+                  lineHeight: 1.35,
+                }}
+              >
                 {config ? config.spreadsheetId : 'Não configurado'}
               </div>
             </div>
 
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Versão do Esquema</div>
               <div style={{ fontWeight: 600, marginTop: '0.25rem' }}>
                 v{config ? config.schemaVersion : '1.0.0'}
               </div>
             </div>
 
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Inicializado em</div>
               <div style={{ fontWeight: 600, marginTop: '0.25rem', fontSize: '0.85rem' }}>
                 {config?.initializedAt ? new Date(config.initializedAt).toLocaleString('pt-BR') : '—'}
@@ -207,9 +218,20 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>ID do Arquivo backup.json</div>
-              <div style={{ fontWeight: 600, marginTop: '0.25rem', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--color-accent-light)' }}>
+              <div
+                style={{
+                  fontWeight: 600,
+                  marginTop: '0.25rem',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.8rem',
+                  color: 'var(--color-accent-light)',
+                  wordBreak: 'break-all',
+                  overflowWrap: 'anywhere',
+                  lineHeight: 1.35,
+                }}
+              >
                 {config ? config.backupFileId : 'Não configurado'}
               </div>
             </div>
