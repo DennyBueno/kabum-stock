@@ -158,7 +158,8 @@ var ProductService = {
         estoque_minimo: estoqueMinimo,
         status: 'ATIVO',
         criado_em: now,
-        atualizado_em: now
+        atualizado_em: now,
+        saldo_atual: estoqueInicial
       });
 
       // 2. Se informado estoque_inicial > 0, registrar ENTRADA_INICIAL
@@ -176,7 +177,9 @@ var ProductService = {
           tipo: 'ENTRADA_INICIAL',
           quantidade: estoqueInicial,
           responsavel: Utils.getUserEmail(),
-          observacao: 'Estoque inicial cadastrado na criação do produto'
+          observacao: 'Estoque inicial cadastrado na criação do produto',
+          entrada: estoqueInicial,
+          saida: 0
         });
       }
 
@@ -205,6 +208,15 @@ var ProductService = {
       return Utils.responseError('Falha ao cadastrar produto: ' + (err.message || String(err)));
     } finally {
       if (hasLock) lock.releaseLock();
+    }
+
+    // Totais da aba Movimentacoes, também fora do lock
+    try {
+      SpreadsheetRepository.refreshMovementTotals(
+        SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES)
+      );
+    } catch (totaisErr) {
+      Utils.logError('Falha ao recalcular a linha de TOTAIS.', totaisErr);
     }
 
     // O backup em JSON é feito FORA do lock: gravar no Drive pode demorar e,

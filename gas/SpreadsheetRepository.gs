@@ -12,8 +12,8 @@ var SpreadsheetRepository = {
 
   // Cabeçalhos contratuais definidos na arquitetura
   CATEGORIAS_HEADERS: ['categoria_id', 'nome', 'variacoes', 'status', 'criado_em'],
-  PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em'],
-  MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao'],
+  PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual'],
+  MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida'],
   CONFIGURACOES_HEADERS: ['chave', 'valor'],
 
   /**
@@ -58,6 +58,17 @@ var SpreadsheetRepository = {
       } else if (sheetDef.name === this.SHEET_MOVIMENTACOES) {
         // Migração defensiva e idempotente da aba Movimentacoes
         this.migrateMovimentacoesIfNeeded(sheet);
+      }
+
+      // Acrescenta colunas novas ao final do cabeçalho (nunca reordena nem apaga).
+      // Protegido: uma falha de migração não pode impedir o app de abrir.
+      try {
+        var criadas = this.ensureColumns(sheet, sheetDef.headers);
+        if (criadas.length > 0) {
+          this.backfillDerivedColumns(ss);
+        }
+      } catch (migracaoErr) {
+        Utils.logError('Falha ao migrar colunas da aba ' + sheetDef.name + ':', migracaoErr);
       }
     }
 
@@ -104,6 +115,10 @@ var SpreadsheetRepository = {
         }
       }
       if (hasData) {
+        // Ignora a linha de TOTAIS da aba Movimentacoes (não tem id de movimentação)
+        if (rowObj.movimentacao_id !== undefined && String(rowObj.movimentacao_id).trim() === '') {
+          continue;
+        }
         rows.push(rowObj);
       }
     }
@@ -197,8 +212,179 @@ var SpreadsheetRepository = {
   },
 
   /**
-   * Executa a migração não destrutiva da aba Movimentacoes para incluir ordem_registro se ausente.
-   * Sequência obrigatória em 5 etapas estritas com backup duplo (pré e pós-migração).
+   * Converte índice de coluna (1-based) na letra correspondente (A, B, ... AA).
+   */
+  columnLetter: function(colNumber) {
+    var letra = '';
+    var n = colNumber;
+    while (n > 0) {
+      var resto = (n - 1) % 26;
+      letra = String.fromCharCode(65 + resto) + letra;
+      n = Math.floor((n - 1) / 26);
+    }
+    return letra;
+  },
+
+  /**
+   * Garante que a aba possua todas as colunas esperadas, acrescentando as que
+   * faltarem AO FINAL do cabeçalho. Idempotente e não destrutivo: nunca
+   * reordena nem apaga colunas existentes.
+   * Retorna a lista de colunas criadas (vazia quando nada faltava).
+   */
+  ensureColumns: function(sheet, expectedHeaders) {
+    var lastCol = sheet.getLastColumn();
+    if (lastCol < 1) return [];
+
+    var atuais = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+      return String(h).trim();
+    });
+
+    var faltando = [];
+    for (var i = 0; i < expectedHeaders.length; i++) {
+      if (atuais.indexOf(expectedHeaders[i]) === -1) {
+        faltando.push(expectedHeaders[i]);
+      }
+    }
+    if (faltando.length === 0) return [];
+
+    var headerRange = sheet.getRange(1, lastCol + 1, 1, faltando.length);
+    headerRange.setValues([faltando]);
+    headerRange.setFontWeight('bold');
+    headerRange.setBackground('#7c3aed');
+    headerRange.setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+
+    Utils.logInfo('Colunas acrescentadas na aba ' + sheet.getName() + ': ' + faltando.join(', '));
+    return faltando;
+  },
+
+  /**
+   * Preenche as colunas derivadas após uma migração de esquema:
+   *   - Movimentacoes.entrada / saida  (a partir de tipo + quantidade)
+   *   - Produtos.saldo_atual           (entradas - saídas por produto)
+   * Roda uma única vez, logo depois de as colunas serem criadas.
+   */
+  backfillDerivedColumns: function(ss) {
+    var movSheet = ss.getSheetByName(this.SHEET_MOVIMENTACOES);
+    var saldoPorProduto = {};
+
+    if (movSheet && movSheet.getLastRow() > 1) {
+      var movLastCol = movSheet.getLastColumn();
+      var movHeaders = movSheet.getRange(1, 1, 1, movLastCol).getValues()[0].map(String);
+      var iId = movHeaders.indexOf('movimentacao_id');
+      var iProd = movHeaders.indexOf('produto_id');
+      var iTipo = movHeaders.indexOf('tipo');
+      var iQtd = movHeaders.indexOf('quantidade');
+      var iEnt = movHeaders.indexOf('entrada');
+      var iSai = movHeaders.indexOf('saida');
+
+      if (iTipo !== -1 && iQtd !== -1 && iEnt !== -1 && iSai !== -1) {
+        var n = movSheet.getLastRow() - 1;
+        var dados = movSheet.getRange(2, 1, n, movLastCol).getValues();
+        var entVals = [];
+        var saiVals = [];
+
+        for (var r = 0; r < dados.length; r++) {
+          var tipo = String(dados[r][iTipo] || '').trim().toUpperCase();
+          var qtd = Number(dados[r][iQtd]) || 0;
+          // Linha de TOTAIS (sem id) não entra no cálculo
+          var temId = iId === -1 || String(dados[r][iId] || '').trim() !== '';
+
+          var ehEntrada =
+            tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL' || tipo === 'AJUSTE_POSITIVO' || tipo === 'AJUSTE';
+          var entrada = temId && ehEntrada ? qtd : 0;
+          var saida = temId && !ehEntrada ? qtd : 0;
+
+          entVals.push([entrada]);
+          saiVals.push([saida]);
+
+          if (temId && iProd !== -1) {
+            var pid = String(dados[r][iProd] || '').trim();
+            if (pid) {
+              saldoPorProduto[pid] = (saldoPorProduto[pid] || 0) + entrada - saida;
+            }
+          }
+        }
+
+        movSheet.getRange(2, iEnt + 1, n, 1).setValues(entVals);
+        movSheet.getRange(2, iSai + 1, n, 1).setValues(saiVals);
+      }
+    }
+
+    var prodSheet = ss.getSheetByName(this.SHEET_PRODUTOS);
+    if (prodSheet && prodSheet.getLastRow() > 1) {
+      var prodLastCol = prodSheet.getLastColumn();
+      var prodHeaders = prodSheet.getRange(1, 1, 1, prodLastCol).getValues()[0].map(String);
+      var pId = prodHeaders.indexOf('produto_id');
+      var pSaldo = prodHeaders.indexOf('saldo_atual');
+
+      if (pId !== -1 && pSaldo !== -1) {
+        var pn = prodSheet.getLastRow() - 1;
+        var prodDados = prodSheet.getRange(2, 1, pn, prodLastCol).getValues();
+        var saldoVals = [];
+        for (var p = 0; p < prodDados.length; p++) {
+          var produtoId = String(prodDados[p][pId] || '').trim();
+          saldoVals.push([saldoPorProduto[produtoId] || 0]);
+        }
+        prodSheet.getRange(2, pSaldo + 1, pn, 1).setValues(saldoVals);
+      }
+    }
+
+    SpreadsheetApp.flush();
+    Utils.logInfo('Retrocálculo das colunas derivadas concluído (entrada/saida/saldo_atual).');
+  },
+
+  /**
+   * Reescreve a linha de TOTAIS ao final da aba Movimentacoes com a soma de
+   * entradas e saídas. A linha fica sempre por último e é ignorada nas leituras
+   * por não possuir movimentacao_id.
+   */
+  refreshMovementTotals: function(sheet) {
+    if (!sheet) return;
+    var lastCol = sheet.getLastColumn();
+    if (lastCol < 1 || sheet.getLastRow() < 1) return;
+
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+    var iId = headers.indexOf('movimentacao_id');
+    var iData = headers.indexOf('data_hora');
+    var iEnt = headers.indexOf('entrada');
+    var iSai = headers.indexOf('saida');
+    if (iId === -1 || iEnt === -1 || iSai === -1) return;
+
+    // Remove linhas de totais anteriores (id vazio)
+    var lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      var ids = sheet.getRange(2, iId + 1, lastRow - 1, 1).getValues();
+      for (var r = ids.length - 1; r >= 0; r--) {
+        if (String(ids[r][0]).trim() === '') {
+          sheet.deleteRow(r + 2);
+        }
+      }
+    }
+
+    var ultimaLinhaDados = sheet.getLastRow();
+    var totalRow = ultimaLinhaDados + 1;
+
+    var linha = [];
+    for (var c = 0; c < lastCol; c++) linha.push('');
+    if (iData !== -1) linha[iData] = 'TOTAIS';
+    sheet.getRange(totalRow, 1, 1, lastCol).setValues([linha]);
+
+    var entCol = this.columnLetter(iEnt + 1);
+    var saiCol = this.columnLetter(iSai + 1);
+    if (ultimaLinhaDados >= 2) {
+      sheet.getRange(totalRow, iEnt + 1).setFormula('=SUM(' + entCol + '2:' + entCol + ultimaLinhaDados + ')');
+      sheet.getRange(totalRow, iSai + 1).setFormula('=SUM(' + saiCol + '2:' + saiCol + ultimaLinhaDados + ')');
+    } else {
+      sheet.getRange(totalRow, iEnt + 1).setValue(0);
+      sheet.getRange(totalRow, iSai + 1).setValue(0);
+    }
+
+    sheet.getRange(totalRow, 1, 1, lastCol).setFontWeight('bold').setBackground('#ede9fe');
+  },
+
+  /**
+   * Migração da aba Movimentacoes para o esquema com ordem_registro.
    */
   migrateMovimentacoesIfNeeded: function(sheet) {
     var lastCol = sheet.getLastColumn();

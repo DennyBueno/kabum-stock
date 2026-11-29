@@ -288,6 +288,8 @@ var InventoryService = {
       }
 
       var resultingStock = currentStock;
+      var ehEntrada =
+        tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL' || tipo === 'AJUSTE_POSITIVO' || tipo === 'AJUSTE';
       if (tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL' || tipo === 'AJUSTE_POSITIVO') {
         resultingStock = currentStock + quantidade;
       } else if (tipo === 'SAIDA' || tipo === 'AJUSTE_NEGATIVO') {
@@ -317,12 +319,15 @@ var InventoryService = {
         tipo: tipo,
         quantidade: quantidade,
         responsavel: userEmail,
-        observacao: obs
+        observacao: obs,
+        entrada: ehEntrada ? quantidade : 0,
+        saida: ehEntrada ? 0 : quantidade
       });
 
-      // Atualizar data de alteração do produto
+      // Atualizar data de alteração e saldo consolidado do produto
       SpreadsheetRepository.updateRowById(SpreadsheetRepository.SHEET_PRODUTOS, 'produto_id', produtoId, {
-        atualizado_em: now
+        atualizado_em: now,
+        saldo_atual: resultingStock
       });
 
       SpreadsheetApp.flush();
@@ -352,6 +357,15 @@ var InventoryService = {
       return Utils.responseError('Falha ao registrar movimentação: ' + (err.message || String(err)));
     } finally {
       if (hasLock) lock.releaseLock();
+    }
+
+    // Totais da aba Movimentacoes, também fora do lock
+    try {
+      SpreadsheetRepository.refreshMovementTotals(
+        SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES)
+      );
+    } catch (totaisErr) {
+      Utils.logError('Falha ao recalcular a linha de TOTAIS.', totaisErr);
     }
 
     // Backup em JSON fora do lock: gravar no Drive pode demorar e, dentro do
