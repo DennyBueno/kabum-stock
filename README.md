@@ -130,33 +130,24 @@ O script validará que todos os scripts e folhas de estilo foram incorporados di
 
 ## ☁️ Implantação no Google Apps Script (Clasp)
 
-*(Esta seção será executada na Etapa 9, após a implementação dos serviços do backend)*
+Protótipo publicado como Web App:
 
-1. **Instalar o Clasp globalmente (se necessário):**
-   ```bash
-   npm install -g @google/clasp
-   ```
-2. **Autenticar com sua Conta Google:**
-   ```bash
-   clasp login
-   ```
-3. **Configurar o `.clasp.json`:**
-   Copie `.clasp.json.example` para `.clasp.json` e informe o `scriptId` do seu projeto criado no Apps Script:
-   ```json
-   {
-     "scriptId": "SEU_SCRIPT_ID_DO_APPS_SCRIPT",
-     "rootDir": "dist-gas"
-   }
-   ```
-4. **Enviar os Arquivos:**
-   ```bash
-   npm run build:gas
-   clasp push
-   ```
-5. **Configurar o Web App:**
-   No painel do Apps Script, implante como **Web App**:
-   - **Executar como:** Usuário que acessa o web app (`USER_ACCESSING`)
-   - **Quem tem acesso:** Qualquer pessoa com conta Google (`ANYONE`)
+- **URL de acesso:** https://script.google.com/macros/s/AKfycbwUPqxziR23QX2eqfdzO-flt6FecVsoZB3i7agQwFkBdHpaftyvwavyoyxwSaSdVd5wlA/exec
+- **Projeto no Apps Script:** `1QwX5MF9HyAvx2tpgpVtJLMUsIhvtEp2UD8UnjxrL-iHsmxbvxoG9n08m`
+- **Implantação:** `AKfycbwUPqxziR23QX2eqfdzO-flt6FecVsoZB3i7agQwFkBdHpaftyvwavyoyxwSaSdVd5wlA` (versão 1)
+- **Executar como:** usuário que acessa (`USER_ACCESSING`)
+- **Quem tem acesso:** qualquer pessoa com conta Google (`ANYONE`)
+
+Cada visitante executa a aplicação na própria conta e recebe a sua própria planilha e pasta no Drive — o isolamento por conta descrito nas decisões arquiteturais.
+
+Para republicar após alterações:
+
+```bash
+cd frontend && npm run build:gas
+cd .. && cp gas/appsscript.json dist-gas/appsscript.json   # o clasp create sobrescreve o manifesto
+clasp push --force
+clasp create-deployment --description "nova versão"
+```
 
 ---
 
@@ -172,7 +163,7 @@ O script validará que todos os scripts e folhas de estilo foram incorporados di
 | **Etapa 6** | Frontend: Layout principal, navegação local e Dashboard de indicadores | ✅ **Concluída** |
 | **Etapa 7** | Frontend: Módulo completo de Produtos (busca, filtros e tamanhos) | ✅ **Concluída** |
 | **Etapa 8** | Frontend: Movimentações, histórico auditável e contingência de backup | ✅ **Concluída** |
-| **Etapa 9** | Build final, deploy via clasp, testes integrados reais e evidências | ⏳ Pendente |
+| **Etapa 9** | Build final, deploy via clasp, testes integrados reais e evidências | ✅ **Concluída** |
 
 ---
 
