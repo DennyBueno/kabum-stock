@@ -271,6 +271,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleUpdateProduct = useCallback(
     async (id: string, payload: UpdateProductPayload): Promise<OperationResult<Product>> => {
+      // Atualização otimista: aplica no estado local na hora e só então envia.
+      // Sem isso o usuário espera o round-trip inteiro para ver o novo preço.
+      const anterior = products.find((p) => p.produto_id === id);
+      const soPreco =
+        payload.preco !== undefined &&
+        payload.nome === undefined &&
+        payload.categoria_id === undefined &&
+        payload.tamanho === undefined &&
+        payload.unidade === undefined &&
+        payload.estoque_minimo === undefined;
+
+      if (soPreco && anterior) {
+        setProducts((atuais) =>
+          atuais.map((p) =>
+            p.produto_id === id ? { ...p, preco: Number(payload.preco) || 0 } : p
+          )
+        );
+      }
+
       try {
         setIsActionLoading(true);
         const result = await backendService.updateProduct(id, payload);
@@ -279,16 +298,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (result.backupStatus === 'FAILED') {
             setBackupWarning('Aviso: O produto foi atualizado, mas o backup no Drive falhou.');
           }
-          await refreshData();
+          // Na edição de preço a tela já está correta: evita recarregar tudo.
+          if (!soPreco) {
+            await refreshData();
+          }
         } else {
+          // Desfaz a alteração otimista quando o servidor recusa.
+          if (soPreco && anterior) {
+            setProducts((atuais) =>
+              atuais.map((p) => (p.produto_id === id ? { ...p, preco: anterior.preco } : p))
+            );
+          }
           showToast(result.message || 'Falha ao atualizar produto.', 'error');
         }
         return result;
+      } catch (err) {
+        if (soPreco && anterior) {
+          setProducts((atuais) =>
+            atuais.map((p) => (p.produto_id === id ? { ...p, preco: anterior.preco } : p))
+          );
+        }
+        throw err;
       } finally {
         setIsActionLoading(false);
       }
     },
-    [refreshData, showToast]
+    [products, refreshData, showToast]
   );
 
   const handleDeactivateProduct = useCallback(

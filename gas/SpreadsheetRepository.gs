@@ -17,7 +17,7 @@ var SpreadsheetRepository = {
   PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual', 'preco'],
   MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida', 'produto_nome', 'preco_unitario', 'valor_movimentacao'],
   CONFIGURACOES_HEADERS: ['chave', 'valor'],
-  VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status', 'total_movimentado', 'preco', 'valor_vendido'],
+  VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status', 'preco'],
   VENDAS_DIA_HEADERS: ['data', 'produto', 'tamanho', 'qtd_vendida', 'valor_vendido'],
 
   /**
@@ -359,8 +359,21 @@ var SpreadsheetRepository = {
           var pid = iProd !== -1 ? String(dados[r][iProd] || '').trim() : '';
           nomeVals.push([temId ? (nomePorProduto[pid] || pid) : '']);
           var precoHist = precoPorProduto[pid] || 0;
-          precoVals.push([temId ? precoHist : '']);
-          valorVals.push([temId && !ehEntrada ? precoHist * qtd : 0]);
+          var precoExistente = iPrecoMov !== -1 ? dados[r][iPrecoMov] : '';
+          var valorExistente = iValorMov !== -1 ? dados[r][iValorMov] : '';
+          var temPreco =
+            precoExistente !== '' && precoExistente !== null && precoExistente !== undefined &&
+            !isNaN(Number(precoExistente));
+          var temValor =
+            valorExistente !== '' && valorExistente !== null && valorExistente !== undefined &&
+            !isNaN(Number(valorExistente));
+
+          // NUNCA sobrescreve preço/valor já gravados: uma migração futura não
+          // pode reescrever o faturamento histórico com o preço de hoje.
+          precoVals.push([temId ? (temPreco ? Number(precoExistente) : precoHist) : '']);
+          valorVals.push([
+            temId && !ehEntrada ? (temValor ? Number(valorExistente) : precoHist * qtd) : 0
+          ]);
 
           if (temId && pid) {
             saldoPorProduto[pid] = (saldoPorProduto[pid] || 0) + entrada - saida;
@@ -646,13 +659,11 @@ var SpreadsheetRepository = {
           r.total_entradas,
           r.saldo_atual,
           r.status,
-          r.total_vendido + r.total_entradas,
-          r.preco,
-          r.valor_vendido
+          r.preco
         ]);
       }
       sheet.getRange(2, 1, valores.length, headers.length).setValues(valores);
-      sheet.getRange(2, 9, valores.length, 2).setNumberFormat('R$ #,##0.00');
+      sheet.getRange(2, 8, valores.length, 1).setNumberFormat('R$ #,##0.00');
 
       // Faixas alternadas: leitura em formato de tabela, sem banding manual.
       for (var z = 0; z < linhas.length; z++) {
@@ -700,8 +711,6 @@ var SpreadsheetRepository = {
       sheet.getRange(totalRow, 4).setFormula('=SUM(D2:D' + ultima + ')');
       sheet.getRange(totalRow, 5).setFormula('=SUM(E2:E' + ultima + ')');
       sheet.getRange(totalRow, 6).setFormula('=SUM(F2:F' + ultima + ')');
-      sheet.getRange(totalRow, 8).setFormula('=SUM(H2:H' + ultima + ')');
-      sheet.getRange(totalRow, 10).setFormula('=SUM(J2:J' + ultima + ')');
     }
     sheet.getRange(totalRow, 1, 1, headers.length).setFontWeight('bold').setBackground('#ede9fe');
   },
