@@ -16,6 +16,7 @@ export const ProductsPage: React.FC = () => {
     products,
     categories,
     createProduct,
+    createCategory,
     updateProduct,
     deactivateProduct,
     isActionLoading,
@@ -316,6 +317,10 @@ export const ProductsPage: React.FC = () => {
         productToEdit={productToEdit}
         onSubmitCreate={handleSubmitCreate}
         onSubmitEdit={handleSubmitEdit}
+        onCreateCategory={async (nome) => {
+          const res = await createCategory({ nome });
+          return res.success === true;
+        }}
         isLoading={isActionLoading}
       />
 

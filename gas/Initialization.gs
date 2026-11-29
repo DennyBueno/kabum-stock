@@ -18,7 +18,8 @@ var Initialization = {
     { nome: 'Acessórios', exige_tamanho: false, variacoes: '' },
     { nome: 'Cerveja', exige_tamanho: false, variacoes: '' },
     { nome: 'Refrigerante', exige_tamanho: false, variacoes: '' },
-    { nome: 'Água', exige_tamanho: false, variacoes: '' }
+    { nome: 'Água', exige_tamanho: false, variacoes: '' },
+    { nome: 'Ingresso', exige_tamanho: false, variacoes: '' }
   ],
 
   /**

@@ -75,6 +75,88 @@ var ProductService = {
   },
 
   /**
+   * Cria uma categoria nova na aba Categorias.
+   * Idempotente por nome: se já existir uma categoria com o mesmo nome, devolve
+   * a existente em vez de duplicar.
+   */
+  createCategory: function(payload) {
+    if (!payload) return Utils.responseError('Payload inválido.');
+
+    var nome = String(payload.nome || '').trim();
+    if (!nome) return Utils.responseError('O nome da categoria é obrigatório.');
+    if (nome.length > 40) return Utils.responseError('O nome da categoria deve ter até 40 caracteres.');
+
+    var lock = LockService.getScriptLock();
+    var hasLock = false;
+    var resposta = null;
+
+    try {
+      hasLock = Utils.acquireLock(lock, 8000);
+      if (!hasLock) Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
+
+      var categorias = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_CATEGORIAS);
+
+      for (var i = 0; i < categorias.length; i++) {
+        if (String(categorias[i].nome || '').trim().toLowerCase() === nome.toLowerCase()) {
+          var existente = categorias[i];
+          return Utils.responseSuccess(
+            {
+              categoria_id: String(existente.categoria_id),
+              nome: String(existente.nome),
+              exige_tamanho: String(existente.variacoes || '').trim() !== '',
+              tamanhos_permitidos: String(existente.variacoes || '').trim()
+                ? String(existente.variacoes).split('|')
+                : [],
+              ativo: String(existente.status || '').toUpperCase() === 'ATIVO'
+            },
+            'Categoria já existente.',
+            'OK'
+          );
+        }
+      }
+
+      var variacoes = String(payload.variacoes || '').trim();
+      var catId = 'CAT-' + String(categorias.length + 1).padStart(3, '0');
+      // Garante id único mesmo se houver buracos na numeração
+      var usados = {};
+      for (var u = 0; u < categorias.length; u++) usados[String(categorias[u].categoria_id)] = true;
+      var seq = categorias.length + 1;
+      while (usados[catId]) {
+        seq++;
+        catId = 'CAT-' + String(seq).padStart(3, '0');
+      }
+
+      SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_CATEGORIAS, {
+        categoria_id: catId,
+        nome: nome,
+        variacoes: variacoes,
+        status: 'ATIVO',
+        criado_em: Utils.nowIso()
+      });
+      SpreadsheetApp.flush();
+
+      resposta = Utils.responseSuccess(
+        {
+          categoria_id: catId,
+          nome: nome,
+          exige_tamanho: variacoes !== '',
+          tamanhos_permitidos: variacoes ? variacoes.split('|') : [],
+          ativo: true
+        },
+        'Categoria criada com sucesso.',
+        'OK'
+      );
+    } catch (err) {
+      Utils.logError('Erro ao criar categoria:', err);
+      return Utils.responseError('Falha ao criar categoria: ' + (err.message || String(err)));
+    } finally {
+      if (hasLock) lock.releaseLock();
+    }
+
+    return resposta;
+  },
+
+  /**
    * Cadastra um novo produto ou variação de tamanho.
    * Se informado estoque_inicial > 0, registra ENTRADA_INICIAL atomicamente com lock.
    */

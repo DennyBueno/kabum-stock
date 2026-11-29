@@ -16,6 +16,7 @@ import type {
   PendingMovement,
   Product,
   RegisterMovementPayload,
+  CreateCategoryPayload,
   CreateProductPayload,
   UpdateProductPayload,
 } from '../types';
@@ -43,6 +44,7 @@ interface AppContextValue {
   refreshData: () => Promise<void>;
   retryBackup: () => Promise<void>;
   createProduct: (payload: CreateProductPayload) => Promise<OperationResult<Product>>;
+  createCategory: (payload: CreateCategoryPayload) => Promise<OperationResult<Category>>;
   updateProduct: (id: string, payload: UpdateProductPayload) => Promise<OperationResult<Product>>;
   deactivateProduct: (id: string) => Promise<OperationResult>;
   registerMovement: (payload: RegisterMovementPayload) => Promise<OperationResult<Movement>>;
@@ -59,6 +61,16 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const PENDING_STORAGE_KEY = 'kabum_stock_pending_movement_v1';
+
+/** Rótulos legíveis para os tipos de movimentação (o enum não vai para a tela). */
+const ROTULO_MOVIMENTO: Record<string, string> = {
+  ENTRADA: 'Entrada',
+  ENTRADA_INICIAL: 'Entrada inicial',
+  SAIDA: 'Saída',
+  AJUSTE_POSITIVO: 'Ajuste positivo',
+  AJUSTE_NEGATIVO: 'Ajuste negativo',
+  AJUSTE: 'Ajuste',
+};
 
 /**
  * Recupera o envelope de operação pendente persistido previamente no sessionStorage.
@@ -247,6 +259,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [showToast]);
 
+  /**
+   * Cria uma categoria nova e recarrega a lista usada pelo formulário.
+   */
+  const handleCreateCategory = useCallback(
+    async (payload: CreateCategoryPayload): Promise<OperationResult<Category>> => {
+      setIsActionLoading(true);
+      try {
+        const result = await backendService.createCategory(payload);
+        if (result.success) {
+          const cats = await backendService.getCategories();
+          setCategories(Array.isArray(cats) && cats.length > 0 ? cats : fallbackCategories);
+          showToast(result.message || 'Categoria criada com sucesso.', 'success');
+        } else {
+          showToast(result.message || 'Falha ao criar categoria.', 'error');
+        }
+        return result;
+      } finally {
+        setIsActionLoading(false);
+      }
+    },
+    [fallbackCategories, showToast]
+  );
+
   const handleCreateProduct = useCallback(
     async (payload: CreateProductPayload): Promise<OperationResult<Product>> => {
       try {
@@ -398,7 +433,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(
             result.backupStatus === 'SKIPPED'
               ? 'Movimentação já registrada anteriormente (idempotência preservada).'
-              : `Movimentação de ${payload.tipo} registrada com sucesso!`,
+              : `Movimentação de ${ROTULO_MOVIMENTO[payload.tipo] || payload.tipo} registrada com sucesso!`,
             'success'
           );
           if (result.backupStatus === 'FAILED') {
@@ -460,7 +495,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             sessionStorage.removeItem(PENDING_STORAGE_KEY);
           } catch {}
           setPendingMovement(null);
-          showToast(`Movimentação de ${payload.tipo} registrada com sucesso!`, 'success');
+          showToast(
+            `Movimentação de ${ROTULO_MOVIMENTO[payload.tipo] || payload.tipo} registrada com sucesso!`,
+            'success'
+          );
           await refreshData();
           return {
             success: true,
@@ -519,6 +557,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshData,
     retryBackup: handleRetryBackup,
     createProduct: handleCreateProduct,
+    createCategory: handleCreateCategory,
     updateProduct: handleUpdateProduct,
     deactivateProduct: handleDeactivateProduct,
     registerMovement: handleRegisterMovement,

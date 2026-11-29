@@ -84,6 +84,11 @@ export const COMPANY_CONFIG: CompanyConfig = {
       exige_tamanho: false,
       tamanhos_permitidos: [],
     },
+    {
+      nome: 'Ingresso',
+      exige_tamanho: false,
+      tamanhos_permitidos: [],
+    },
   ],
   defaults: {
     unit: 'unidade',

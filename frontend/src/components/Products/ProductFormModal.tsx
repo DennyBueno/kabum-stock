@@ -18,6 +18,8 @@ interface ProductFormModalProps {
   productToEdit?: Product | null;
   onSubmitCreate: (payload: CreateProductPayload) => Promise<boolean>;
   onSubmitEdit: (id: string, payload: UpdateProductPayload) => Promise<boolean>;
+  /** Cria uma categoria nova e devolve true quando deu certo. */
+  onCreateCategory?: (nome: string) => Promise<boolean>;
   isLoading?: boolean;
 }
 
@@ -31,6 +33,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onSubmitCreate,
   onSubmitEdit,
   isLoading = false,
+  onCreateCategory,
 }) => {
   const isEditing = Boolean(productToEdit);
 
@@ -42,6 +45,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [estoqueInicial, setEstoqueInicial] = useState<number>(0);
   const [estoqueMinimo, setEstoqueMinimo] = useState<number>(COMPANY_CONFIG.defaults.minStock);
   const [preco, setPreco] = useState<number>(0);
+  const [mostrarNovaCategoria, setMostrarNovaCategoria] = useState(false);
+  const [novaCategoriaNome, setNovaCategoriaNome] = useState('');
+  const [salvandoCategoria, setSalvandoCategoria] = useState(false);
 
   // Validation errors
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -123,6 +129,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     return Object.keys(errs).length === 0;
   };
 
+  const handleCriarCategoria = async () => {
+    const nome = novaCategoriaNome.trim();
+    if (!nome || !onCreateCategory) return;
+    setSalvandoCategoria(true);
+    const ok = await onCreateCategory(nome);
+    setSalvandoCategoria(false);
+    if (ok) {
+      setNovaCategoriaNome('');
+      setMostrarNovaCategoria(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
@@ -183,6 +201,74 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           error={errors.categoriaId}
           disabled={isLoading}
         />
+
+        {/* Cadastro rápido de categoria, sem sair do formulário */}
+        <div style={{ marginTop: '-0.5rem', marginBottom: '1rem' }}>
+          {!mostrarNovaCategoria ? (
+            <button
+              type="button"
+              onClick={() => setMostrarNovaCategoria(true)}
+              disabled={isLoading}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--color-accent-light)',
+                cursor: 'pointer',
+                fontSize: '0.8rem',
+                padding: 0,
+              }}
+            >
+              ➕ Nova categoria
+            </button>
+          ) : (
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                autoFocus
+                value={novaCategoriaNome}
+                onChange={(e) => setNovaCategoriaNome(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCriarCategoria();
+                  }
+                  if (e.key === 'Escape') setMostrarNovaCategoria(false);
+                }}
+                placeholder="Nome da categoria"
+                maxLength={40}
+                style={{
+                  flex: '1 1 180px',
+                  padding: '0.45rem 0.6rem',
+                  backgroundColor: 'var(--color-bg-elevated)',
+                  color: 'var(--color-text-primary)',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: '0.85rem',
+                }}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleCriarCategoria}
+                disabled={salvandoCategoria || !novaCategoriaNome.trim()}
+              >
+                {salvandoCategoria ? 'Salvando...' : 'Criar'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setMostrarNovaCategoria(false);
+                  setNovaCategoriaNome('');
+                }}
+              >
+                Cancelar
+              </Button>
+            </div>
+          )}
+        </div>
 
         {/* Seletor de Tamanho: Exibido EXCLUSIVAMENTE para a categoria Camisetas */}
         {selectedCategoryRequiresSize && (

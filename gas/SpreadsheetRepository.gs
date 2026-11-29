@@ -614,6 +614,10 @@ var SpreadsheetRepository = {
       var saldoCol = Number(prod.saldo_atual);
       var saldo = isNaN(saldoCol) ? agg.entradas - agg.vendido : saldoCol;
       var ativo = String(prod.status || '').trim().toUpperCase() === 'ATIVO';
+
+      // Produto excluído no app sai do painel de vendas: aqui é catálogo ativo,
+      // não histórico. O histórico continua na aba Movimentações.
+      if (!ativo) continue;
       var precoNum = Number(prod.preco);
       var preco = isNaN(precoNum) ? 0 : precoNum;
 
@@ -677,10 +681,7 @@ var SpreadsheetRepository = {
         var item = linhas[v];
         var faixa = sheet.getRange(v + 2, 1, 1, headers.length);
 
-        if (item.status !== 'ATIVO') {
-          // Excluído do catálogo: vermelho forte e itálico
-          faixa.setBackground('#fecaca').setFontColor('#991b1b').setFontStyle('italic');
-        } else if (item.saldo_atual <= 0) {
+        if (item.saldo_atual <= 0) {
           // Esgotado: vermelho
           faixa.setBackground('#fee2e2').setFontColor('#b91c1c').setFontWeight('bold');
         } else if (item.saldo_atual <= item.estoque_minimo) {

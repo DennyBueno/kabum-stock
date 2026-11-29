@@ -318,6 +318,17 @@ var InventoryService = {
       // reescrever o faturamento que já aconteceu.
       var precoCongelado = Number(targetProduct.preco) || 0;
 
+      // Rótulo legível: o enum (SAIDA) não deve aparecer para o usuário.
+      var rotulos = {
+        ENTRADA: 'Entrada',
+        ENTRADA_INICIAL: 'Entrada inicial',
+        SAIDA: 'Saída',
+        AJUSTE_POSITIVO: 'Ajuste positivo',
+        AJUSTE_NEGATIVO: 'Ajuste negativo',
+        AJUSTE: 'Ajuste'
+      };
+      var rotuloMovimento = rotulos[tipo] || tipo;
+
       SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
         ordem_registro: ordemRegistro,
         movimentacao_id: movId,
@@ -386,7 +397,7 @@ var InventoryService = {
 
     return Utils.responseSuccess(
       newMovement,
-      'Movimentação de ' + tipo + ' de ' + quantidade + ' item(ns) registrada com sucesso.',
+      'Movimentação de ' + rotuloMovimento + ' de ' + quantidade + ' item(ns) registrada com sucesso.',
       backupRes.backupStatus,
       backupRes.error || ''
     );

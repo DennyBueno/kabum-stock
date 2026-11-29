@@ -6,18 +6,7 @@
 
 import type { IBackend } from './backend';
 import { callGasFunction } from './gasAdapter';
-import type {
-  AppConfig,
-  Category,
-  CreateProductPayload,
-  DashboardStats,
-  Movement,
-  MovementFilters,
-  OperationResult,
-  Product,
-  RegisterMovementPayload,
-  UpdateProductPayload,
-} from '../types';
+import type { AppConfig, Category, CreateCategoryPayload, CreateProductPayload, DashboardStats, Movement, MovementFilters, OperationResult, Product, RegisterMovementPayload, UpdateProductPayload } from '../types';
 
 export class GasBackend implements IBackend {
   async initialize(): Promise<OperationResult<AppConfig>> {
@@ -50,6 +39,10 @@ export class GasBackend implements IBackend {
 
   async getMovements(filters?: MovementFilters): Promise<Movement[]> {
     return callGasFunction<Movement[]>('getMovements', [filters]);
+  }
+
+  async createCategory(payload: CreateCategoryPayload): Promise<OperationResult<Category>> {
+    return callGasFunction<OperationResult<Category>>('createCategory', [payload]);
   }
 
   async registerMovement(payload: RegisterMovementPayload): Promise<OperationResult<Movement>> {

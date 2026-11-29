@@ -17,6 +17,7 @@ import type {
   AppConfig,
   BackupStatus,
   Category,
+  CreateCategoryPayload,
   CreateProductPayload,
   DashboardStats,
   Movement,
@@ -443,6 +444,35 @@ export class MockBackend implements IBackend {
           ? 'Produto salvo, mas a cópia de segurança no Drive falhou (Simulação MOCK).'
           : undefined,
     };
+  }
+
+  async createCategory(payload: CreateCategoryPayload): Promise<OperationResult<Category>> {
+    await delay(this.latencyMs);
+
+    const nome = String(payload.nome || '').trim();
+    if (!nome) {
+      return { success: false, message: 'O nome da categoria é obrigatório.' };
+    }
+
+    const existente = this.categories.find(
+      (c) => c.nome.trim().toLowerCase() === nome.toLowerCase()
+    );
+    if (existente) {
+      return { success: true, data: existente, message: 'Categoria já existente.', backupStatus: 'OK' };
+    }
+
+    const variacoes = String(payload.variacoes || '').trim();
+    const categoria: Category = {
+      categoria_id: `CAT-${String(this.categories.length + 1).padStart(3, '0')}`,
+      nome,
+      exige_tamanho: variacoes !== '',
+      tamanhos_permitidos: variacoes ? (variacoes.split('|') as ShirtSize[]) : [],
+      ativo: true,
+      criado_em: new Date().toISOString(),
+    };
+    this.categories.push(categoria);
+
+    return { success: true, data: categoria, message: 'Categoria criada com sucesso.', backupStatus: 'OK' };
   }
 
   async updateProduct(id: string, payload: UpdateProductPayload): Promise<OperationResult<Product>> {

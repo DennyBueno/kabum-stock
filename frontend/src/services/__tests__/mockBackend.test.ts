@@ -35,7 +35,7 @@ async function runTests() {
   assert(initResult.data?.companyName === 'Kabum Stock', 'Nome da empresa deve ser "Kabum Stock"');
 
   const categories = await backend.getCategories();
-  assert(categories.length === 6, 'Deve retornar exatamente as 6 categorias iniciais');
+  assert(categories.length === 7, 'Deve retornar exatamente as 7 categorias iniciais');
   const catCamisetas = categories.find((c) => c.nome === 'Camisetas');
   assert(catCamisetas?.exige_tamanho === true, 'Categoria Camisetas deve exigir tamanho');
   assert(

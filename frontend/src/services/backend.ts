@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type {
+  CreateCategoryPayload,
   AppConfig,
   Category,
   CreateProductPayload,
@@ -37,6 +38,7 @@ export interface IBackend {
    * Lista todas as categorias cadastradas e ativas.
    */
   getCategories(): Promise<Category[]>;
+  createCategory(payload: CreateCategoryPayload): Promise<OperationResult<Category>>;
 
   /**
    * Lista todos os produtos cadastrados com seus saldos dinâmicos computados.

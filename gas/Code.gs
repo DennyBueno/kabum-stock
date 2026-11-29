@@ -58,6 +58,14 @@ function getProducts() {
 /**
  * Cadastra um novo produto ou variação de tamanho.
  */
+/**
+ * Cria uma nova categoria no catálogo. Aceita nome, se exige tamanho e as
+ * variações permitidas (separadas por |).
+ */
+function createCategory(payload) {
+  return ProductService.createCategory(payload);
+}
+
 function createProduct(payload) {
   return ProductService.createProduct(payload);
 }

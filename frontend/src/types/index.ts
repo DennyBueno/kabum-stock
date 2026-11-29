@@ -186,6 +186,12 @@ export interface CreateProductPayload {
   preco?: number;
 }
 
+export interface CreateCategoryPayload {
+  nome: string;
+  /** Variações permitidas separadas por | (ex.: P|M|G). Vazio = sem tamanho. */
+  variacoes?: string;
+}
+
 export interface UpdateProductPayload {
   nome?: string;
   categoria_id?: string;
