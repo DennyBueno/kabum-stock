@@ -15,7 +15,7 @@ var SpreadsheetRepository = {
   // Cabeçalhos contratuais definidos na arquitetura
   CATEGORIAS_HEADERS: ['categoria_id', 'nome', 'variacoes', 'status', 'criado_em'],
   PRODUTOS_HEADERS: ['produto_id', 'nome', 'categoria_id', 'tamanho_variacao', 'estoque_minimo', 'status', 'criado_em', 'atualizado_em', 'saldo_atual', 'preco'],
-  MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida', 'produto_nome'],
+  MOVIMENTACOES_HEADERS: ['ordem_registro', 'movimentacao_id', 'request_id', 'data_hora', 'produto_id', 'tipo', 'quantidade', 'responsavel', 'observacao', 'entrada', 'saida', 'produto_nome', 'preco_unitario', 'valor_movimentacao'],
   CONFIGURACOES_HEADERS: ['chave', 'valor'],
   VENDAS_HEADERS: ['produto_id', 'produto', 'tamanho', 'total_vendido', 'total_entradas', 'saldo_atual', 'status', 'total_movimentado', 'preco', 'valor_vendido'],
   VENDAS_DIA_HEADERS: ['data', 'produto', 'tamanho', 'qtd_vendida', 'valor_vendido'],
@@ -294,6 +294,7 @@ var SpreadsheetRepository = {
     var prodSheet = ss.getSheetByName(this.SHEET_PRODUTOS);
     var saldoPorProduto = {};
     var nomePorProduto = {};
+    var precoPorProduto = {};
 
     // 1. Mapa produto_id -> "Nome (TAM)" para a coluna produto_nome
     if (prodSheet && prodSheet.getLastRow() > 1) {
@@ -302,6 +303,7 @@ var SpreadsheetRepository = {
       var rId = refHeaders.indexOf('produto_id');
       var rNome = refHeaders.indexOf('nome');
       var rTam = refHeaders.indexOf('tamanho_variacao');
+      var rPreco = refHeaders.indexOf('preco');
 
       if (rId !== -1 && rNome !== -1) {
         var refDados = prodSheet.getRange(2, 1, prodSheet.getLastRow() - 1, refCols).getValues();
@@ -311,6 +313,8 @@ var SpreadsheetRepository = {
           var nomeRef = String(refDados[q][rNome] || '').trim();
           var tamRef = rTam !== -1 ? String(refDados[q][rTam] || '').trim() : '';
           nomePorProduto[pidRef] = tamRef ? nomeRef + ' (' + tamRef + ')' : nomeRef;
+          var precoRef = rPreco !== -1 ? Number(refDados[q][rPreco]) : 0;
+          precoPorProduto[pidRef] = isNaN(precoRef) ? 0 : precoRef;
         }
       }
     }
@@ -326,6 +330,8 @@ var SpreadsheetRepository = {
       var iEnt = movHeaders.indexOf('entrada');
       var iSai = movHeaders.indexOf('saida');
       var iNome = movHeaders.indexOf('produto_nome');
+      var iPrecoMov = movHeaders.indexOf('preco_unitario');
+      var iValorMov = movHeaders.indexOf('valor_movimentacao');
 
       if (iTipo !== -1 && iQtd !== -1 && iEnt !== -1 && iSai !== -1) {
         var n = movSheet.getLastRow() - 1;
@@ -333,6 +339,8 @@ var SpreadsheetRepository = {
         var entVals = [];
         var saiVals = [];
         var nomeVals = [];
+        var precoVals = [];
+        var valorVals = [];
 
         for (var r = 0; r < dados.length; r++) {
           var tipo = String(dados[r][iTipo] || '').trim().toUpperCase();
@@ -350,6 +358,9 @@ var SpreadsheetRepository = {
 
           var pid = iProd !== -1 ? String(dados[r][iProd] || '').trim() : '';
           nomeVals.push([temId ? (nomePorProduto[pid] || pid) : '']);
+          var precoHist = precoPorProduto[pid] || 0;
+          precoVals.push([temId ? precoHist : '']);
+          valorVals.push([temId && !ehEntrada ? precoHist * qtd : 0]);
 
           if (temId && pid) {
             saldoPorProduto[pid] = (saldoPorProduto[pid] || 0) + entrada - saida;
@@ -360,6 +371,14 @@ var SpreadsheetRepository = {
         movSheet.getRange(2, iSai + 1, n, 1).setValues(saiVals);
         if (iNome !== -1) {
           movSheet.getRange(2, iNome + 1, n, 1).setValues(nomeVals);
+        }
+        // Preço histórico: as linhas antigas não guardaram o preço da época,
+        // então recebem o preço atual como melhor estimativa disponível.
+        if (iPrecoMov !== -1) {
+          movSheet.getRange(2, iPrecoMov + 1, n, 1).setValues(precoVals);
+        }
+        if (iValorMov !== -1) {
+          movSheet.getRange(2, iValorMov + 1, n, 1).setValues(valorVals);
         }
       }
     }
@@ -439,10 +458,21 @@ var SpreadsheetRepository = {
           produto: nomePorProduto[pid] || String(mov.produto_nome || pid),
           tamanho: tamPorProduto[pid] || '',
           qtd: 0,
+          valor: 0,
           preco: precoPorProduto[pid] || 0
         };
       }
-      porDia[chave].qtd += Number(mov.quantidade) || 0;
+
+      var qtdMov = Number(mov.quantidade) || 0;
+      porDia[chave].qtd += qtdMov;
+
+      var valorMov = Number(mov.valor_movimentacao);
+      if (isNaN(valorMov) || valorMov <= 0) {
+        var pu = Number(mov.preco_unitario);
+        if (isNaN(pu) || pu <= 0) pu = precoPorProduto[pid] || 0;
+        valorMov = pu * qtdMov;
+      }
+      porDia[chave].valor += valorMov;
     }
 
     var linhas = [];
@@ -454,7 +484,7 @@ var SpreadsheetRepository = {
         produto: item.produto,
         tamanho: item.tamanho,
         qtd: item.qtd,
-        valor: item.preco * item.qtd
+        valor: item.valor
       });
     }
 
@@ -521,19 +551,41 @@ var SpreadsheetRepository = {
     var products = this.readAllRows(this.SHEET_PRODUTOS);
     var movements = this.readAllRows(this.SHEET_MOVIMENTACOES);
 
+    // Preço atual de cada produto, usado apenas como último recurso quando a
+    // movimentação antiga não guardou o preço da época.
+    var precoAtualPorProduto = {};
+    for (var pa = 0; pa < products.length; pa++) {
+      var prodPa = products[pa];
+      var idPa = String(prodPa.produto_id || '').trim();
+      if (!idPa) continue;
+      var valPa = Number(prodPa.preco);
+      precoAtualPorProduto[idPa] = isNaN(valPa) ? 0 : valPa;
+    }
+
     // Agrega por produto: SAIDA conta como venda; entradas abastecem o saldo.
+    // O valor vendido vem do preço CONGELADO na movimentação, não do preço atual.
     var porProduto = {};
     for (var m = 0; m < movements.length; m++) {
       var mov = movements[m];
       var pid = String(mov.produto_id || '').trim();
       if (!pid) continue;
 
-      if (!porProduto[pid]) porProduto[pid] = { vendido: 0, entradas: 0 };
+      if (!porProduto[pid]) porProduto[pid] = { vendido: 0, entradas: 0, valor: 0 };
       var tipo = String(mov.tipo || '').trim().toUpperCase();
       var qtd = Number(mov.quantidade) || 0;
 
       if (tipo === 'SAIDA') {
         porProduto[pid].vendido += qtd;
+
+        var valorMov = Number(mov.valor_movimentacao);
+        if (isNaN(valorMov) || valorMov <= 0) {
+          var precoMov = Number(mov.preco_unitario);
+          if (isNaN(precoMov) || precoMov <= 0) {
+            precoMov = precoAtualPorProduto[pid] || 0;
+          }
+          valorMov = precoMov * qtd;
+        }
+        porProduto[pid].valor += valorMov;
       } else if (tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL' || tipo === 'AJUSTE_POSITIVO') {
         porProduto[pid].entradas += qtd;
       }
@@ -545,7 +597,7 @@ var SpreadsheetRepository = {
       var idProd = String(prod.produto_id || '').trim();
       if (!idProd) continue;
 
-      var agg = porProduto[idProd] || { vendido: 0, entradas: 0 };
+      var agg = porProduto[idProd] || { vendido: 0, entradas: 0, valor: 0 };
       var saldoCol = Number(prod.saldo_atual);
       var saldo = isNaN(saldoCol) ? agg.entradas - agg.vendido : saldoCol;
       var ativo = String(prod.status || '').trim().toUpperCase() === 'ATIVO';
@@ -562,7 +614,7 @@ var SpreadsheetRepository = {
         status: ativo ? 'ATIVO' : 'INATIVO',
         estoque_minimo: Number(prod.estoque_minimo) || 0,
         preco: preco,
-        valor_vendido: preco * agg.vendido
+        valor_vendido: agg.valor
       });
     }
 

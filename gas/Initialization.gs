@@ -6,7 +6,7 @@
 var Initialization = {
   FOLDER_NAME: 'Kabum Stock',
   SPREADSHEET_NAME: 'Kabum Stock - Banco de Dados',
-  SCHEMA_VERSION: '1.2.0',
+  SCHEMA_VERSION: '1.3.0',
   COMPANY_NAME: 'Kabum Stock',
 
   /**

@@ -213,7 +213,9 @@ var ProductService = {
             : 'Estoque inicial cadastrado na criação do produto',
           entrada: estoqueInicial,
           saida: 0,
-          produto_nome: nome + (finalTamanho ? ' (' + finalTamanho + ')' : '')
+          produto_nome: nome + (finalTamanho ? ' (' + finalTamanho + ')' : ''),
+          preco_unitario: precoUnitario,
+          valor_movimentacao: 0
         });
       }
 

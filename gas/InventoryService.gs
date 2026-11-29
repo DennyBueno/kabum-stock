@@ -314,6 +314,10 @@ var InventoryService = {
       var produtoNomeTxt =
         String(targetProduct.nome) + (tamanhoTxt ? ' (' + tamanhoTxt + ')' : '');
 
+      // Preço CONGELADO no momento do lançamento: uma promoção futura não pode
+      // reescrever o faturamento que já aconteceu.
+      var precoCongelado = Number(targetProduct.preco) || 0;
+
       SpreadsheetRepository.appendRow(SpreadsheetRepository.SHEET_MOVIMENTACOES, {
         ordem_registro: ordemRegistro,
         movimentacao_id: movId,
@@ -326,7 +330,9 @@ var InventoryService = {
         observacao: obs,
         entrada: ehEntrada ? quantidade : 0,
         saida: ehEntrada ? 0 : quantidade,
-        produto_nome: produtoNomeTxt
+        produto_nome: produtoNomeTxt,
+        preco_unitario: precoCongelado,
+        valor_movimentacao: ehEntrada ? 0 : precoCongelado * quantidade
       });
 
       // Atualizar data de alteração e saldo consolidado do produto
