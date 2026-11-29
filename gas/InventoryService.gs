@@ -165,7 +165,7 @@ var InventoryService = {
     var newMovement = null;
 
     try {
-      hasLock = lock.waitLock(8000);
+      hasLock = Utils.acquireLock(lock, 8000);
       if (!hasLock) {
         Utils.logInfo('Lock de movimentação indisponível; prosseguindo sem lock.');
       }

@@ -37,6 +37,22 @@ var Utils = {
   /**
    * Constrói resposta padronizada de sucesso.
    */
+  /**
+   * Adquire um LockService.Lock de forma segura.
+   *
+   * ATENÇÃO: Lock.waitLock() NÃO retorna booleano — ele lança exceção quando
+   * estoura o tempo. Quem faz `hasLock = lock.waitLock(ms)` recebe undefined
+   * (sempre falso) e o lock nunca é liberado no finally, travando as execuções
+   * seguintes. tryLock() devolve false sem lançar.
+   */
+  acquireLock: function(lock, timeoutMs) {
+    try {
+      return lock.tryLock(timeoutMs || 8000) === true;
+    } catch (e) {
+      return false;
+    }
+  },
+
   responseSuccess: function(data, message, backupStatus, backupMessage) {
     return {
       success: true,

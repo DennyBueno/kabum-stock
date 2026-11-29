@@ -101,7 +101,7 @@ var Initialization = {
 
     try {
       // Bloqueio de concorrência com timeout de 30 segundos
-      hasLock = lock.waitLock(8000);
+      hasLock = Utils.acquireLock(lock, 8000);
       if (!hasLock) {
         // Outra execução pode ter provisionado o ambiente enquanto esperávamos.
         var idAgora = props.getProperty('SPREADSHEET_ID');

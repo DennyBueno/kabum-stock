@@ -96,7 +96,7 @@ var ProductService = {
     var ordemRegistro = 0;
 
     try {
-      hasLock = lock.waitLock(8000);
+      hasLock = Utils.acquireLock(lock, 8000);
       if (!hasLock) {
         Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
       }
@@ -285,7 +285,7 @@ var ProductService = {
     var resposta = null;
 
     try {
-      hasLock = lock.waitLock(8000);
+      hasLock = Utils.acquireLock(lock, 8000);
       if (!hasLock) Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
 
       var products = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
@@ -390,7 +390,7 @@ var ProductService = {
     var resposta = null;
 
     try {
-      hasLock = lock.waitLock(8000);
+      hasLock = Utils.acquireLock(lock, 8000);
       if (!hasLock) Utils.logInfo('Lock de escrita indisponível; prosseguindo sem lock.');
 
       var updated = SpreadsheetRepository.updateRowById(
