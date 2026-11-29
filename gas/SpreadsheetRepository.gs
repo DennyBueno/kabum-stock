@@ -24,7 +24,7 @@ var SpreadsheetRepository = {
    * Obtém a instância da planilha principal utilizando o ID gravado em ScriptProperties.
    */
   getSpreadsheet: function() {
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     var spreadsheetId = props.getProperty('SPREADSHEET_ID');
     if (!spreadsheetId) {
       throw new Error('Planilha não encontrada. Execute initialize() previamente.');
@@ -883,7 +883,7 @@ var SpreadsheetRepository = {
     var postBackup = BackupService.updateBackup();
 
     // 5. Atualizar ScriptProperties somente após confirmação do backup pós-migração
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     props.setProperty('ULTIMA_ORDEM_REGISTRO', String(dataRows));
     if (postBackup.success) {
       props.setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(dataRows));
@@ -904,7 +904,7 @@ var SpreadsheetRepository = {
    * apenas após appendRow() e SpreadsheetApp.flush() através de commitOrdemRegistro().
    */
   getNextOrdemRegistro: function() {
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     var cachedVal = parseInt(props.getProperty('ULTIMA_ORDEM_REGISTRO') || '0', 10);
     if (isNaN(cachedVal)) cachedVal = 0;
 
@@ -927,7 +927,7 @@ var SpreadsheetRepository = {
    */
   commitOrdemRegistro: function(ordem) {
     if (typeof ordem === 'number' && !isNaN(ordem) && ordem > 0) {
-      PropertiesService.getScriptProperties().setProperty('ULTIMA_ORDEM_REGISTRO', String(ordem));
+      Utils.props().setProperty('ULTIMA_ORDEM_REGISTRO', String(ordem));
     }
   }
 };

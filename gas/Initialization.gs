@@ -26,7 +26,7 @@ var Initialization = {
    * Monta o objeto de configuração AppConfig a partir do estado atual.
    */
   getConfigData: function(spreadsheetId, backupFileId, folderId, initializedAt) {
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     var ssId = spreadsheetId || props.getProperty('SPREADSHEET_ID') || '';
     var bFileId = backupFileId || props.getProperty('BACKUP_FILE_ID') || '';
     var fId = folderId || props.getProperty('FOLDER_ID') || '';
@@ -74,7 +74,7 @@ var Initialization = {
    * Totalmente idempotente e protegido por LockService.getScriptLock().
    */
   setupIfNeeded: function() {
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     var idExistente = props.getProperty('SPREADSHEET_ID');
     var backupExistente = props.getProperty('BACKUP_FILE_ID');
 

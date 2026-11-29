@@ -10,7 +10,7 @@ var BackupService = {
    * Obtém ou localiza o arquivo backup.json dentro da pasta Kabum Stock.
    */
   getBackupFile: function(folder) {
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     var backupFileId = props.getProperty('BACKUP_FILE_ID');
 
     if (backupFileId) {
@@ -84,7 +84,7 @@ var BackupService = {
       backupFile.setContent(jsonString);
 
       var timestamp = Utils.nowIso();
-      var props = PropertiesService.getScriptProperties();
+      var props = Utils.props();
       props.setProperty('ULTIMO_BACKUP_EM', timestamp);
       props.setProperty('ULTIMO_BACKUP_STATUS', 'OK');
       SpreadsheetRepository.setConfigValue('ULTIMO_BACKUP_EM', timestamp);
@@ -98,7 +98,7 @@ var BackupService = {
     } catch (error) {
       Utils.logError('Falha ao atualizar backup.json no Google Drive:', error);
       try {
-        PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_STATUS', 'FAILED');
+        Utils.props().setProperty('ULTIMO_BACKUP_STATUS', 'FAILED');
       } catch (propErr) {}
       return {
         success: false,
@@ -113,7 +113,7 @@ var BackupService = {
    * Retorna { valid: boolean, reason?: string }
    */
   verifyPhysicalBackup: function(requiredOrdem) {
-    var props = PropertiesService.getScriptProperties();
+    var props = Utils.props();
     var status = props.getProperty('ULTIMO_BACKUP_STATUS');
     if (status !== 'OK') {
       return { valid: false, reason: 'Status não é OK (' + status + ')' };

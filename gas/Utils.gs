@@ -35,6 +35,50 @@ var Utils = {
   },
 
   /**
+   * Propriedades por USUÁRIO.
+   *
+   * Cada conta que abre o app tem a própria base: a planilha é criada no Drive
+   * de quem acessa. ScriptProperties é compartilhado por todos os usuários do
+   * script (o primeiro que inicializa "contamina" os demais), então não serve
+   * para um app multiempresa.
+   *
+   * Migração: a primeira execução depois desta mudança copia a base antiga
+   * (dono único, em ScriptProperties) para as propriedades do dono. A flag fica
+   * em ScriptProperties, logo só roda uma vez, na conta que já tinha os dados.
+   */
+  props: function() {
+    var user = PropertiesService.getUserProperties();
+
+    try {
+      var script = PropertiesService.getScriptProperties();
+      if (!script.getProperty('MIGRACAO_USERPROPS_CONCLUIDA')) {
+        var chaves = [
+          'SPREADSHEET_ID',
+          'BACKUP_FILE_ID',
+          'FOLDER_ID',
+          'INICIALIZADO_EM',
+          'ULTIMA_ORDEM_REGISTRO',
+          'ULTIMO_BACKUP_ORDEM_REGISTRO',
+          'ULTIMO_BACKUP_EM',
+          'ULTIMO_BACKUP_STATUS',
+          'WORKSPACE_CONFIG_VERSION'
+        ];
+        for (var i = 0; i < chaves.length; i++) {
+          var valor = script.getProperty(chaves[i]);
+          if (valor && !user.getProperty(chaves[i])) {
+            user.setProperty(chaves[i], valor);
+          }
+        }
+        script.setProperty('MIGRACAO_USERPROPS_CONCLUIDA', 'true');
+      }
+    } catch (e) {
+      // Sem acesso às propriedades do script: segue apenas com as do usuário.
+    }
+
+    return user;
+  },
+
+  /**
    * Constrói resposta padronizada de sucesso.
    */
   /**

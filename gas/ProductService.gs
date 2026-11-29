@@ -598,7 +598,7 @@ var ProductService = {
     // dentro do lock, fazia outras transações estourarem o tempo de espera.
     var backupRes = BackupService.updateBackup();
     if (backupRes.success && ordemRegistro > 0) {
-      PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
+      Utils.props().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
     }
 
     Utils.logInfo('Produto cadastrado com sucesso: ' + createdProduct.produto_id);

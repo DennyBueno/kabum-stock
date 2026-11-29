@@ -208,7 +208,7 @@ var InventoryService = {
             var syncBackup = BackupService.updateBackup();
             if (syncBackup.success) {
               finalBackupStatus = 'OK';
-              PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(prevOrdem));
+              Utils.props().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(prevOrdem));
             } else {
               finalBackupStatus = 'FAILED';
               backupMsg = 'Backup no Drive falhou: ' + (syncBackup.error || '');
@@ -389,7 +389,7 @@ var InventoryService = {
     // banner de "operação pendente" mesmo com a movimentação já gravada.
     var backupRes = BackupService.updateBackup();
     if (backupRes.success && ordemRegistro > 0) {
-      PropertiesService.getScriptProperties().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
+      Utils.props().setProperty('ULTIMO_BACKUP_ORDEM_REGISTRO', String(ordemRegistro));
     }
 
     Utils.logInfo('Movimentação registrada com sucesso: ' + newMovement.movimentacao_id +
