@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { backendService } from '../services';
+import { COMPANY_CONFIG } from '../config/company.config';
 import type {
   AppConfig,
   AppPage,
@@ -100,6 +101,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToast(null);
   }, []);
 
+  /**
+   * Categorias iniciais do company.config.ts no formato do domínio.
+   * Usadas como contingência quando o backend devolve a aba Categorias vazia,
+   * para que o formulário de produto nunca fique sem opções de categoria.
+   */
+  const fallbackCategories = React.useMemo<Category[]>(
+    () =>
+      COMPANY_CONFIG.initialCategories.map((cat, index) => ({
+        categoria_id: `CAT-00${index + 1}`,
+        nome: cat.nome,
+        exige_tamanho: cat.exige_tamanho,
+        tamanhos_permitidos: cat.tamanhos_permitidos,
+        ativo: true,
+        criado_em: new Date().toISOString(),
+      })),
+    []
+  );
+
   // Atualização em lote dos dados de produtos, estatísticas e categorias
   const refreshData = useCallback(async () => {
     try {
@@ -109,15 +128,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         backendService.getMovements(),
         backendService.getDashboardStats(),
       ]);
-      setCategories(cats);
+      const listaCategorias = Array.isArray(cats) && cats.length > 0 ? cats : fallbackCategories;
+      if (!Array.isArray(cats) || cats.length === 0) {
+        console.warn(
+          '[AppContext] Backend retornou a aba Categorias vazia. Usando as categorias do company.config.ts como contingência.'
+        );
+      }
+      setCategories(listaCategorias);
       setProducts(prods);
       setMovements(movs);
       setStats(st);
     } catch (err) {
       console.error('[AppContext] Erro ao atualizar dados:', err);
+      setCategories((atuais) => (atuais.length > 0 ? atuais : fallbackCategories));
       showToast('Erro ao atualizar dados: ' + (err instanceof Error ? err.message : String(err)), 'error');
     }
-  }, [showToast]);
+  }, [showToast, fallbackCategories]);
 
   // Inicialização inicial do ambiente
   useEffect(() => {
