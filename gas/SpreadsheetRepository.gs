@@ -464,12 +464,18 @@ var SpreadsheetRepository = {
       if (quando.getTime() < limite.getTime()) continue;
 
       var dia = Utilities.formatDate(quando, fuso, 'yyyy-MM-dd');
-      var chave = dia + '|' + pid;
+      var nomeItem = nomePorProduto[pid] || String(mov.produto_nome || pid);
+      var tamItem = tamPorProduto[pid] || '';
+
+      // Agrupa por NOME + TAMANHO, não por produto_id: quando o mesmo item foi
+      // excluído e recadastrado, as vendas ficavam divididas entre ids
+      // diferentes e apareciam como duas linhas do mesmo produto.
+      var chave = dia + '|' + nomeItem.trim().toLowerCase() + '|' + tamItem.trim().toLowerCase();
       if (!porDia[chave]) {
         porDia[chave] = {
           data: dia,
-          produto: nomePorProduto[pid] || String(mov.produto_nome || pid),
-          tamanho: tamPorProduto[pid] || '',
+          produto: nomeItem,
+          tamanho: tamItem,
           qtd: 0,
           valor: 0,
           preco: precoPorProduto[pid] || 0
@@ -567,12 +573,16 @@ var SpreadsheetRepository = {
     // Preço atual de cada produto, usado apenas como último recurso quando a
     // movimentação antiga não guardou o preço da época.
     var precoAtualPorProduto = {};
+    var nomeAtualPorProduto = {};
+    var tamAtualPorProduto = {};
     for (var pa = 0; pa < products.length; pa++) {
       var prodPa = products[pa];
       var idPa = String(prodPa.produto_id || '').trim();
       if (!idPa) continue;
       var valPa = Number(prodPa.preco);
       precoAtualPorProduto[idPa] = isNaN(valPa) ? 0 : valPa;
+      nomeAtualPorProduto[idPa] = String(prodPa.nome || '');
+      tamAtualPorProduto[idPa] = String(prodPa.tamanho_variacao || '');
     }
 
     // Agrega por produto: SAIDA conta como venda; entradas abastecem o saldo.
@@ -583,12 +593,19 @@ var SpreadsheetRepository = {
       var pid = String(mov.produto_id || '').trim();
       if (!pid) continue;
 
-      if (!porProduto[pid]) porProduto[pid] = { vendido: 0, entradas: 0, valor: 0 };
+      // Chave por nome+tamanho: une vendas de ids diferentes quando o produto
+      // foi excluído e recadastrado.
+      var chaveProd =
+        String(nomeAtualPorProduto[pid] || mov.produto_nome || pid).trim().toLowerCase() +
+        '|' +
+        String(tamAtualPorProduto[pid] || '').trim().toLowerCase();
+
+      if (!porProduto[chaveProd]) porProduto[chaveProd] = { vendido: 0, entradas: 0, valor: 0 };
       var tipo = String(mov.tipo || '').trim().toUpperCase();
       var qtd = Number(mov.quantidade) || 0;
 
       if (tipo === 'SAIDA') {
-        porProduto[pid].vendido += qtd;
+        porProduto[chaveProd].vendido += qtd;
 
         var valorMov = Number(mov.valor_movimentacao);
         if (isNaN(valorMov) || valorMov <= 0) {
@@ -598,9 +615,9 @@ var SpreadsheetRepository = {
           }
           valorMov = precoMov * qtd;
         }
-        porProduto[pid].valor += valorMov;
+        porProduto[chaveProd].valor += valorMov;
       } else if (tipo === 'ENTRADA' || tipo === 'ENTRADA_INICIAL' || tipo === 'AJUSTE_POSITIVO') {
-        porProduto[pid].entradas += qtd;
+        porProduto[chaveProd].entradas += qtd;
       }
     }
 
@@ -610,7 +627,10 @@ var SpreadsheetRepository = {
       var idProd = String(prod.produto_id || '').trim();
       if (!idProd) continue;
 
-      var agg = porProduto[idProd] || { vendido: 0, entradas: 0, valor: 0 };
+      var chaveLinha =
+        String(prod.nome || '').trim().toLowerCase() + '|' +
+        String(prod.tamanho_variacao || '').trim().toLowerCase();
+      var agg = porProduto[chaveLinha] || { vendido: 0, entradas: 0, valor: 0 };
       var saldoCol = Number(prod.saldo_atual);
       var saldo = isNaN(saldoCol) ? agg.entradas - agg.vendido : saldoCol;
       var ativo = String(prod.status || '').trim().toUpperCase() === 'ATIVO';
