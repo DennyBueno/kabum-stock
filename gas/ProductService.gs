@@ -300,6 +300,16 @@ var ProductService = {
 
       if (!targetProduct) return Utils.responseError('Produto não encontrado.');
 
+      // Edição só de preço: não mexe em estoque, nome, categoria nem tamanho.
+      // Permite um caminho rápido, sem recalcular as abas derivadas.
+      var apenasPreco =
+        payload.preco !== undefined &&
+        payload.nome === undefined &&
+        payload.categoria_id === undefined &&
+        payload.tamanho === undefined &&
+        payload.unidade === undefined &&
+        payload.estoque_minimo === undefined;
+
       var newName = payload.nome !== undefined ? String(payload.nome).trim() : String(targetProduct.nome);
       var newCatId = payload.categoria_id !== undefined ? String(payload.categoria_id).trim() : String(targetProduct.categoria_id);
       var newTamanho = payload.tamanho !== undefined ? String(payload.tamanho).trim() : String(targetProduct.tamanho_variacao || '');
@@ -309,7 +319,7 @@ var ProductService = {
       if (!newName) return Utils.responseError('O nome do produto não pode ficar em branco.');
 
       // Validação de duplicidade se alterou nome, categoria ou tamanho
-      for (var j = 0; j < products.length; j++) {
+      for (var j = 0; !apenasPreco && j < products.length; j++) {
         var op = products[j];
         if (
           String(op.produto_id) !== String(id) &&
@@ -323,8 +333,11 @@ var ProductService = {
       }
 
       var now = Utils.nowIso();
-      var stockMap = this.calculateStockMap();
-      var saldoAtual = stockMap[id] || 0;
+      // calculateStockMap percorre todas as movimentações; no caminho rápido
+      // o saldo já está materializado na própria linha do produto.
+      var saldoAtual = apenasPreco
+        ? Number(targetProduct.saldo_atual) || 0
+        : this.calculateStockMap()[id] || 0;
 
       SpreadsheetRepository.updateRowById(SpreadsheetRepository.SHEET_PRODUTOS, 'produto_id', id, {
         nome: newName,
@@ -371,7 +384,17 @@ var ProductService = {
     }
 
     // Trabalho lento fora do lock: totais da aba e backup em JSON.
-    SpreadsheetRepository.refreshDerivedSheets();
+    if (apenasPreco) {
+      // Só o preço mudou: o valor vendido usa preço congelado, então basta
+      // atualizar a célula correspondente na aba Vendas.
+      try {
+        SpreadsheetRepository.updateSalesSheetPrice(id, newPreco);
+      } catch (precoErr) {
+        Utils.logError('Falha ao atualizar o preço na aba Vendas.', precoErr);
+      }
+    } else {
+      SpreadsheetRepository.refreshDerivedSheets();
+    }
 
     var backupRes = BackupService.updateBackup();
     resposta.backupStatus = backupRes.backupStatus;

@@ -712,6 +712,31 @@ var SpreadsheetRepository = {
    * por não possuir movimentacao_id.
    */
   /**
+   * Atualiza SOMENTE a célula de preço de um produto na aba Vendas.
+   * Usado na edição rápida de preço: evita reescrever a aba inteira, que é o
+   * gargalo quando o usuário só quer trocar o valor unitário.
+   */
+  updateSalesSheetPrice: function(produtoId, preco) {
+    var ss = this.getSpreadsheet();
+    var sheet = ss.getSheetByName(this.SHEET_VENDAS);
+    if (!sheet || sheet.getLastRow() < 2) return;
+
+    var lastCol = sheet.getLastColumn();
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+    var iId = headers.indexOf('produto_id');
+    var iPreco = headers.indexOf('preco');
+    if (iId === -1 || iPreco === -1) return;
+
+    var ids = sheet.getRange(2, iId + 1, sheet.getLastRow() - 1, 1).getValues();
+    for (var r = 0; r < ids.length; r++) {
+      if (String(ids[r][0]).trim() === String(produtoId)) {
+        sheet.getRange(r + 2, iPreco + 1).setValue(preco).setNumberFormat('R$ #,##0.00');
+        return;
+      }
+    }
+  },
+
+  /**
    * Atualiza as abas derivadas (totais de movimentação e painel de vendas).
    * Deve ser chamado FORA do lock: são várias operações de planilha.
    */
