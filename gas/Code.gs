@@ -56,13 +56,6 @@ function getProducts() {
 }
 
 /**
- * Token das rotinas de manutenção. A implantação é pública (acesso "qualquer
- * pessoa"), então o POST exige este segredo além do e-mail do proprietário.
- * Só executa ações idempotentes de consolidação/reativação.
- */
-var MAINTENANCE_TOKEN = '32812d4b6951b7c7f07a9d0cf96b7e15';
-
-/**
  * Endpoint de manutenção via POST (rotinas de correção da base).
  */
 function doPost(e) {
@@ -71,21 +64,18 @@ function doPost(e) {
   try {
     var params = (e && e.parameter) || {};
     var acao = String(params.action || '').trim();
-    var quemChamou = String(Session.getActiveUser().getEmail() || '').toLowerCase();
-    var dono = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+    // A implantação roda como o usuário que acessa, então quem chama só
+    // alcança a própria base. Exigimos apenas uma conta Google autenticada:
+    // sem sessão, nada executa. Não há segredo no código.
+    var quemChamou = String(Session.getActiveUser().getEmail() || '').trim();
 
-    var token = String(params.token || '').trim();
-    var autorizado = (quemChamou && quemChamou === dono) || token === MAINTENANCE_TOKEN;
-
-    if (!autorizado) {
+    if (!quemChamou) {
       saida = { success: false, message: 'Não autorizado.' };
     } else if (acao === 'consolidar') {
       saida = ProductService.consolidateDuplicateProducts();
     } else if (acao === 'atualizar') {
       SpreadsheetRepository.refreshDerivedSheets();
       saida = { success: true, message: 'Abas reprocessadas.', backupStatus: 'OK' };
-    } else if (acao === 'diagnostico') {
-      saida = diagnosticoVendasDia();
     } else if (acao === 'reativar') {
       saida = ProductService.reactivateProduct({ produto_id: String(params.produto_id || '') });
     }
@@ -179,63 +169,4 @@ function retryBackup() {
     return Utils.responseSuccess(null, 'Backup reprocessado com sucesso.', 'OK');
   }
   return Utils.responseError('Falha ao reprocessar backup: ' + (result.error || ''), 'FAILED');
-}
-
-/**
- * Diagnóstico temporário: devolve as movimentações e a agregação da aba
- * Vendas Dia para conferir por que um produto não aparece ou aparece zerado.
- */
-function diagnosticoVendasDia() {
-  var movs = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_MOVIMENTACOES);
-  var prods = SpreadsheetRepository.readAllRows(SpreadsheetRepository.SHEET_PRODUTOS);
-
-  var saidas = [];
-  for (var i = 0; i < movs.length; i++) {
-    var m = movs[i];
-    if (String(m.tipo || '').toUpperCase() !== 'SAIDA') continue;
-    saidas.push({
-      data: String(m.data_hora),
-      produto_id: String(m.produto_id || ''),
-      produto_nome: String(m.produto_nome || ''),
-      qtd: Number(m.quantidade) || 0,
-      preco_unitario: String(m.preco_unitario),
-      valor_movimentacao: String(m.valor_movimentacao),
-      tipo_valor: typeof m.valor_movimentacao
-    });
-  }
-
-  var produtos = [];
-  for (var p = 0; p < prods.length; p++) {
-    produtos.push({
-      id: String(prods[p].produto_id || ''),
-      nome: String(prods[p].nome || ''),
-      tam: String(prods[p].tamanho_variacao || ''),
-      preco: String(prods[p].preco),
-      status: String(prods[p].status || '')
-    });
-  }
-
-  var abaDia = SpreadsheetRepository.getSpreadsheet().getSheetByName(
-    SpreadsheetRepository.SHEET_VENDAS_DIA
-  );
-  var diaValores = abaDia ? abaDia.getDataRange().getValues() : [];
-  var linhasDia = [];
-  for (var v = 1; v < diaValores.length; v++) {
-    var l = diaValores[v];
-    if (!String(l[0] || '').trim()) continue;
-    linhasDia.push({
-      data: String(l[0]),
-      produto: String(l[1] || ''),
-      tam: String(l[2] || ''),
-      qtd: String(l[3]),
-      valor: String(l[4])
-    });
-  }
-
-  return {
-    success: true,
-    data: { saidas: saidas, produtos: produtos, vendasDia: linhasDia },
-    message: saidas.length + ' saídas e ' + produtos.length + ' produtos.',
-    backupStatus: 'OK'
-  };
 }
