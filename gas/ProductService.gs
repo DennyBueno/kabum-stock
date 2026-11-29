@@ -213,13 +213,7 @@ var ProductService = {
     }
 
     // Totais da aba Movimentacoes, também fora do lock
-    try {
-      SpreadsheetRepository.refreshMovementTotals(
-        SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES)
-      );
-    } catch (totaisErr) {
-      Utils.logError('Falha ao recalcular a linha de TOTAIS.', totaisErr);
-    }
+    SpreadsheetRepository.refreshDerivedSheets();
 
     // O backup em JSON é feito FORA do lock: gravar no Drive pode demorar e,
     // dentro do lock, fazia outras transações estourarem o tempo de espera.
@@ -330,13 +324,7 @@ var ProductService = {
     }
 
     // Trabalho lento fora do lock: totais da aba e backup em JSON.
-    try {
-      SpreadsheetRepository.refreshMovementTotals(
-        SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES)
-      );
-    } catch (totaisErr) {
-      Utils.logError('Falha ao recalcular a linha de TOTAIS.', totaisErr);
-    }
+    SpreadsheetRepository.refreshDerivedSheets();
 
     var backupRes = BackupService.updateBackup();
     resposta.backupStatus = backupRes.backupStatus;
@@ -353,6 +341,7 @@ var ProductService = {
 
     var lock = LockService.getScriptLock();
     var hasLock = false;
+    var resposta = null;
 
     try {
       hasLock = lock.waitLock(8000);
@@ -371,14 +360,20 @@ var ProductService = {
       if (!updated) return Utils.responseError('Produto não encontrado para desativação.');
 
       SpreadsheetApp.flush();
-      var backupRes = BackupService.updateBackup();
 
-      return Utils.responseSuccess(null, 'Produto desativado com sucesso.', backupRes.backupStatus);
+      resposta = Utils.responseSuccess(null, 'Produto desativado com sucesso.', 'OK');
     } catch (err) {
       Utils.logError('Erro ao desativar produto:', err);
       return Utils.responseError('Falha ao desativar produto: ' + (err.message || String(err)));
     } finally {
       if (hasLock) lock.releaseLock();
     }
+
+    // Aba Vendas precisa refletir o produto desativado (linha em vermelho).
+    SpreadsheetRepository.refreshDerivedSheets();
+
+    var backupRes = BackupService.updateBackup();
+    resposta.backupStatus = backupRes.backupStatus;
+    return resposta;
   }
 };

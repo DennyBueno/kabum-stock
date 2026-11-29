@@ -365,13 +365,7 @@ var InventoryService = {
     }
 
     // Totais da aba Movimentacoes, também fora do lock
-    try {
-      SpreadsheetRepository.refreshMovementTotals(
-        SpreadsheetRepository.getSpreadsheet().getSheetByName(SpreadsheetRepository.SHEET_MOVIMENTACOES)
-      );
-    } catch (totaisErr) {
-      Utils.logError('Falha ao recalcular a linha de TOTAIS.', totaisErr);
-    }
+    SpreadsheetRepository.refreshDerivedSheets();
 
     // Backup em JSON fora do lock: gravar no Drive pode demorar e, dentro do
     // lock, fazia a chamada estourar o timeout do navegador — o que exibia o
