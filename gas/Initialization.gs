@@ -46,6 +46,29 @@ var Initialization = {
   },
 
   /**
+   * Semeia as categorias iniciais se a aba Categorias estiver vazia.
+   * Idempotente: não duplica nada se já houver linhas.
+   * Retorna quantas categorias foram criadas.
+   */
+  seedCategoriesIfEmpty: function(ss) {
+    var catSheet = ss.getSheetByName(SpreadsheetRepository.SHEET_CATEGORIAS);
+    if (!catSheet) return 0;
+    if (catSheet.getLastRow() > 1) return 0;
+
+    var now = Utils.nowIso();
+    for (var i = 0; i < this.INITIAL_CATEGORIES.length; i++) {
+      var cat = this.INITIAL_CATEGORIES[i];
+      var catId = 'CAT-00' + (i + 1);
+      catSheet.appendRow([catId, cat.nome, cat.variacoes, 'ATIVO', now]);
+    }
+    SpreadsheetApp.flush();
+    Utils.logInfo('Categorias iniciais semeadas na aba Categorias.', {
+      quantidade: this.INITIAL_CATEGORIES.length
+    });
+    return this.INITIAL_CATEGORIES.length;
+  },
+
+  /**
    * Inicializa ou valida a infraestrutura no Google Drive e Google Sheets.
    * Totalmente idempotente e protegido por LockService.getScriptLock().
    */
@@ -74,6 +97,7 @@ var Initialization = {
             Utils.logInfo('Ambiente já configurado e ativo. Reutilizando recursos existentes.');
             var ssInstance = SpreadsheetApp.openById(spreadsheetId);
             SpreadsheetRepository.ensureSheetsStructure(ssInstance);
+            this.seedCategoriesIfEmpty(ssInstance);
             return Utils.responseSuccess(
               this.getConfigData(spreadsheetId, backupFileId, props.getProperty('FOLDER_ID')),
               'Ambiente já inicializado e recursos validados com sucesso.',
@@ -99,13 +123,8 @@ var Initialization = {
       SpreadsheetRepository.ensureSheetsStructure(ss);
 
       // 5. Popular a aba Categorias com as 6 categorias iniciais
-      var catSheet = ss.getSheetByName(SpreadsheetRepository.SHEET_CATEGORIAS);
+      this.seedCategoriesIfEmpty(ss);
       var now = Utils.nowIso();
-      for (var i = 0; i < this.INITIAL_CATEGORIES.length; i++) {
-        var cat = this.INITIAL_CATEGORIES[i];
-        var catId = 'CAT-00' + (i + 1);
-        catSheet.appendRow([catId, cat.nome, cat.variacoes, 'ATIVO', now]);
-      }
 
       // 6. Popular a aba Configuracoes
       var configSheet = ss.getSheetByName(SpreadsheetRepository.SHEET_CONFIGURACOES);
