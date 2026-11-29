@@ -93,6 +93,14 @@ export const ProductsPage: React.FC = () => {
   const activeCount = products.filter((p) => p.ativo).length;
   const lowStockCount = products.filter((p) => p.ativo && p.saldo_disponivel <= p.estoque_minimo).length;
 
+  /**
+   * Altera só o preço unitário, direto na tabela. Evita reabrir o modal a cada
+   * mudança de valor ou promoção.
+   */
+  const handlePriceChange = async (produtoId: string, preco: number) => {
+    await updateProduct(produtoId, { preco });
+  };
+
   return (
     <div style={{ padding: '1.5rem', maxWidth: 1200, margin: '0 auto' }}>
       {/* Cabeçalho da Página */}
@@ -297,6 +305,7 @@ export const ProductsPage: React.FC = () => {
         products={filteredProducts}
         onEdit={handleOpenEditModal}
         onDeactivate={handleOpenDeactivateModal}
+        onPriceChange={handlePriceChange}
       />
 
       {/* Modal de Criação / Edição */}

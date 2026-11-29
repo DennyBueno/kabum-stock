@@ -3,7 +3,7 @@
 // Tabela de exibição de produtos com indicadores visuais de estoque baixo e ações.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import React from 'react';
+import React, { useState } from 'react';
 import type { Product } from '../../types';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -12,13 +12,33 @@ interface ProductTableProps {
   products: Product[];
   onEdit: (product: Product) => void;
   onDeactivate: (product: Product) => void;
+  /** Grava o novo preço unitário direto da tabela, sem abrir o modal. */
+  onPriceChange: (produtoId: string, preco: number) => void;
 }
+
+const formatarBRL = (valor: number): string =>
+  (Number.isFinite(valor) ? valor : 0).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
 
 export const ProductTable: React.FC<ProductTableProps> = ({
   products,
   onEdit,
   onDeactivate,
+  onPriceChange,
 }) => {
+  const [editandoPrecoId, setEditandoPrecoId] = useState<string | null>(null);
+  const [precoTemp, setPrecoTemp] = useState<string>('');
+
+  const confirmarPreco = (produto: Product) => {
+    const novo = Math.max(0, Number(precoTemp) || 0);
+    setEditandoPrecoId(null);
+    if (novo !== (produto.preco || 0)) {
+      onPriceChange(produto.produto_id, novo);
+    }
+  };
+
   if (products.length === 0) {
     return (
       <div
@@ -69,6 +89,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
               <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Tamanho</th>
               <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Saldo Atual</th>
               <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Estoque Mínimo</th>
+              <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Valor</th>
               <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Situação</th>
               <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Ações</th>
             </tr>
@@ -151,6 +172,62 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                   {/* Estoque Mínimo */}
                   <td style={{ padding: '0.85rem 1rem', textAlign: 'right', color: 'var(--color-text-secondary)' }}>
                     {p.estoque_minimo}
+                  </td>
+
+                  {/* Valor unitário — edição direta na tabela */}
+                  <td style={{ padding: '0.85rem 1rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {editandoPrecoId === p.produto_id ? (
+                      <input
+                        autoFocus
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={precoTemp}
+                        onChange={(e) => setPrecoTemp(e.target.value)}
+                        onBlur={() => confirmarPreco(p)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            confirmarPreco(p);
+                          }
+                          if (e.key === 'Escape') {
+                            setEditandoPrecoId(null);
+                          }
+                        }}
+                        style={{
+                          width: '95px',
+                          padding: '0.3rem 0.45rem',
+                          textAlign: 'right',
+                          backgroundColor: 'var(--color-bg-elevated)',
+                          color: 'var(--color-text-primary)',
+                          border: '1px solid var(--color-accent)',
+                          borderRadius: 'var(--radius-sm)',
+                          fontSize: '0.85rem',
+                          fontFamily: 'var(--font-mono)',
+                        }}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditandoPrecoId(p.produto_id);
+                          setPrecoTemp(String(p.preco ?? 0));
+                        }}
+                        title="Clique para alterar o valor"
+                        style={{
+                          background: 'none',
+                          border: '1px dashed transparent',
+                          borderRadius: 'var(--radius-sm)',
+                          color: p.preco > 0 ? 'var(--color-text-primary)' : 'var(--color-text-muted)',
+                          cursor: 'pointer',
+                          padding: '0.2rem 0.4rem',
+                          fontSize: '0.85rem',
+                          fontFamily: 'var(--font-mono)',
+                        }}
+                      >
+                        {formatarBRL(p.preco || 0)} ✎
+                      </button>
+                    )}
                   </td>
 
                   {/* Indicador Visual de Situação */}
