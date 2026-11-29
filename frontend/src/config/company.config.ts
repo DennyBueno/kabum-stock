@@ -38,7 +38,7 @@ export interface CompanyConfig {
 export const COMPANY_CONFIG: CompanyConfig = {
   companyName: 'Kabum Stock',
   appName: 'Gestão de Estoque',
-  version: '1.0.0',
+  version: '1.0.1',
   theme: {
     bgBase: '#111827',
     bgSurface: '#1f2937',
