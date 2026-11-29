@@ -114,10 +114,10 @@ export const MovementsPage: React.FC = () => {
 
     const res = await registerMovement(payload);
     if (res.success) {
+      // Permanece na aba Movimentações: quem registra várias entradas/saídas
+      // seguidas não deve ser jogado para o Histórico a cada lançamento.
       setQuantidade(1);
       setObservacao('');
-      // Redireciona para o histórico para ver o lançamento auditado
-      navigateTo('history');
     } else {
       setErrorMsg(res.message || 'Falha ao registrar movimentação.');
     }
